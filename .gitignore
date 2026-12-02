@@ -2,3 +2,6 @@
 /.ruff_cache/
 /node_modules/
 /.dev-data/
+
+# Rust / Cargo build artifacts
+/target/
