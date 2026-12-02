@@ -38,7 +38,7 @@ dependencies = [
     "pycrdt==0.14.13",
     "redis==8.1.0",
     "hiredis==3.5.0",
-    "pytz==2026.2",
+    "pytz==2026.6",
     "loguru==0.7.3",
     "asgiref==3.13.0",
     "tiktoken==0.14.0",
