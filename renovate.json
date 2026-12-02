@@ -45,6 +45,7 @@
 		{
 			"description": "Pin all application dependencies to exact versions",
 			"matchManagers": ["npm", "pep621", "cargo"],
+			"matchDepTypes": ["!engines", "!peerDependencies", "!requires-python"],
 			"rangeStrategy": "pin"
 		},
 		{
