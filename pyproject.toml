@@ -129,7 +129,7 @@ full = [
 
 slim = [
     "numpy==2.5.4",
-    "typer==0.25.1",
+    "typer==0.29.1",
     "python-dateutil==2.9.0.post0",
 ]
 
