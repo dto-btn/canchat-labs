@@ -11,6 +11,7 @@
 	"semanticCommitType": "fix",
 	"dependencyDashboard": true,
 	"groupSingleUpdates": true,
+	"pruneStaleBranches": true,
 	"ignorePaths": [
 		"**/node_modules/**",
 		"**/bower_components/**",
