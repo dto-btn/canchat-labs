@@ -1063,8 +1063,8 @@ provides-extras = ["full", "slim", "cpu", "cuda", "postgres", "mariadb", "unstru
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pytest-asyncio", specifier = ">=1.0.0" },
-    { name = "ruff", specifier = ">=0.15.5" },
+    { name = "pytest-asyncio", specifier = "==1.3.0" },
+    { name = "ruff", specifier = "==0.15.18" },
 ]
 security = [{ name = "bandit", extras = ["sarif", "toml"], specifier = "==1.9.4" }]
 
