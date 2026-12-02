@@ -43,6 +43,11 @@
 	],
 	"packageRules": [
 		{
+			"description": "Pin all application dependencies to exact versions",
+			"matchManagers": ["npm", "pep621", "cargo"],
+			"rangeStrategy": "pin"
+		},
+		{
 			"groupName": "Security scanners",
 			"groupSlug": "security-scanners",
 			"matchPackageNames": [
