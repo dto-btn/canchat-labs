@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.6](https://github.com/dto-btn/canchat-labs/compare/v0.1.5...v0.1.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** pin dependencies ([#74](https://github.com/dto-btn/canchat-labs/issues/74)) ([f0cceea](https://github.com/dto-btn/canchat-labs/commit/f0cceea00c459a6a16388cbb589b381b0eadde3a))
+* **deps:** update ai provider sdks ([#83](https://github.com/dto-btn/canchat-labs/issues/83)) ([6c5eef9](https://github.com/dto-btn/canchat-labs/commit/6c5eef9b6e325160beac41f5d2859afc46a0a313))
+* **deps:** update authentication and cryptography ([#78](https://github.com/dto-btn/canchat-labs/issues/78)) ([cca53e7](https://github.com/dto-btn/canchat-labs/commit/cca53e761b36ad91332075bcb2380281abc8a299))
+* **deps:** update databases and caching ([#79](https://github.com/dto-btn/canchat-labs/issues/79)) ([9e3d995](https://github.com/dto-btn/canchat-labs/commit/9e3d9952ccee5d85054fc3fe244a476eef832221))
+* **deps:** update dependency i18next to v26 [security] ([#71](https://github.com/dto-btn/canchat-labs/issues/71)) ([0913d8b](https://github.com/dto-btn/canchat-labs/commit/0913d8b818b35382de495e99c525b269eb2af9c0))
+* **deps:** update dependency opencv-python-headless to v5 ([#63](https://github.com/dto-btn/canchat-labs/issues/63)) ([02359d4](https://github.com/dto-btn/canchat-labs/commit/02359d481895b95bff9c4648660b620545063e4a))
+* **deps:** update dependency pdfjs-dist to v6 ([#65](https://github.com/dto-btn/canchat-labs/issues/65)) ([88075c0](https://github.com/dto-btn/canchat-labs/commit/88075c0ce63c370494de368476888aae251282ac))
+* **deps:** update dependency pinecone to v10 ([#66](https://github.com/dto-btn/canchat-labs/issues/66)) ([8b36c64](https://github.com/dto-btn/canchat-labs/commit/8b36c64c713284d669b1dfa5cfecba81dcdc13f6))
+* **deps:** update dependency pyarrow to v26 ([#67](https://github.com/dto-btn/canchat-labs/issues/67)) ([f5b6bd9](https://github.com/dto-btn/canchat-labs/commit/f5b6bd9b7c476d5c45636e8ae9a4c36ffe92cccd))
+* **deps:** update dependency pypdf to v7 ([#68](https://github.com/dto-btn/canchat-labs/issues/68)) ([601f742](https://github.com/dto-btn/canchat-labs/commit/601f7423bc98452bbcc02a2f3222fba46f3904c2))
+* **deps:** update rich text and code editors ([#46](https://github.com/dto-btn/canchat-labs/issues/46)) ([e2c4622](https://github.com/dto-btn/canchat-labs/commit/e2c46224902b29f3f67dcafc5293ef4408b805a1))
+* **deps:** update ui components ([#62](https://github.com/dto-btn/canchat-labs/issues/62)) ([8f549cb](https://github.com/dto-btn/canchat-labs/commit/8f549cb91f36b3fd27e729497097b25d48c27d78))
+
+
+### Maintenance
+
+* **deps:** update code quality to v8.74.0 ([#80](https://github.com/dto-btn/canchat-labs/issues/80)) ([9f3a0fc](https://github.com/dto-btn/canchat-labs/commit/9f3a0fcd677bfe866c504481da98d5cedaa79992))
+* **deps:** update security scanners ([#82](https://github.com/dto-btn/canchat-labs/issues/82)) ([b04e716](https://github.com/dto-btn/canchat-labs/commit/b04e7169d4f2eab83e76795d282e8bfab4cda79c))
+* **deps:** update svelte and vite tooling ([#61](https://github.com/dto-btn/canchat-labs/issues/61)) ([48e42e4](https://github.com/dto-btn/canchat-labs/commit/48e42e4948fee3badfd15e29eea30aee9aefc6d0))
+
 ## [0.1.5](https://github.com/dto-btn/canchat-labs/compare/v0.1.4...v0.1.5) (2026-11-23)
 
 
