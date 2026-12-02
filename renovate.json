@@ -44,6 +44,12 @@
 	],
 	"packageRules": [
 		{
+		    "description": "Enforce 14-day release cooling period for npm",
+		    "matchDatasources": ["npm"],
+		    "minimumReleaseAge": "14 days",
+		    "internalChecksFilter": "strict"
+		},
+		{
 			"description": "Pin all application dependencies to exact versions",
 			"matchManagers": ["npm", "pep621", "cargo"],
 			"matchDepTypes": ["!engines", "!peerDependencies", "!requires-python"],
