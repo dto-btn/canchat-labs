@@ -1,0 +1,116 @@
+# Default line ending policy
+* text=auto eol=lf
+
+# TypeScript
+*.ts text eol=lf
+*.tsx text eol=lf
+
+# JavaScript
+*.js text eol=lf
+*.jsx text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+
+# Svelte
+*.svelte text eol=lf
+
+# Python
+*.py text eol=lf
+*.pyi text eol=lf
+*.ipynb text eol=lf
+
+# Rust
+*.rs text eol=lf
+
+# HTML/CSS
+*.html text eol=lf
+*.css text eol=lf
+*.scss text eol=lf
+*.less text eol=lf
+*.svg text eol=lf
+
+# Config files and JSON
+*.json text eol=lf
+*.jsonc text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.ini text eol=lf
+*.cfg text eol=lf
+*.conf text eol=lf
+
+# Shell scripts
+*.sh text eol=lf
+*.bash text eol=lf
+*.zsh text eol=lf
+*.ps1 text eol=lf
+
+# Windows batch scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Markdown & docs
+*.md text eol=lf
+*.mdx text eol=lf
+*.txt text eol=lf
+*.rst text eol=lf
+*.csv text eol=lf
+
+# Git-related
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.gitmodules text eol=lf
+
+# Prettier and other dotfiles
+.prettierrc text eol=lf
+.prettierignore text eol=lf
+.eslintrc text eol=lf
+.eslintignore text eol=lf
+.stylelintrc text eol=lf
+.editorconfig text eol=lf
+
+# Centralized dependency management
+.npmrc text eol=lf
+.nvmrc text eol=lf
+.python-version text eol=lf
+
+# Containers
+Dockerfile* text eol=lf
+*.Dockerfile text eol=lf
+Containerfile* text eol=lf
+.dockerignore text eol=lf
+
+# Misc
+*.env text eol=lf
+*.env.* text eol=lf
+*.lock text eol=lf
+Makefile text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.avif binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.wasm binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.whl binary
+*.onnx binary
+*.safetensors binary
+*.parquet binary
+*.sqlite binary
+*.db binary
+
+# Always display centrally managed lockfiles in GitHub PR diffs
+/package-lock.json linguist-generated=false
+/uv.lock linguist-generated=false
+/Cargo.lock linguist-generated=false
