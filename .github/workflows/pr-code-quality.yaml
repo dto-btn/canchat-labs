@@ -1,0 +1,369 @@
+---
+name: Code Quality
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BEARER_IMAGE: "docker.io/bearer/bearer:2.0.2@sha256:b3482c311044d9dd0dc98e929bd08fa38a2ef75a4190af0a093de2b62cc76b21"
+  TRIVY_IMAGE: "ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
+
+jobs:
+  rp-lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Remove previous Super-linter PR comments
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          comment_ids="$(
+            gh api \
+              "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              --paginate \
+              --jq '.[]
+                | select(.user.type == "Bot")
+                | select(.body | contains("Powered by [Super-linter]"))
+                | .id'
+          )"
+
+          if [ -z "${comment_ids}" ]; then
+            echo "No previous Super-linter comments found."
+            exit 0
+          fi
+
+          echo "${comment_ids}" | while read -r comment_id; do
+            [ -z "${comment_id}" ] && continue
+
+            gh api \
+              --method DELETE \
+              "repos/${REPO}/issues/comments/${comment_id}"
+          done
+
+      - name: Super-linter
+        uses: super-linter/super-linter/slim@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VALIDATE_ALL_CODEBASE: false
+          VALIDATE_CHECKOV: false
+          VALIDATE_JSCPD: false
+          VALIDATE_BIOME_FORMAT: false
+          VALIDATE_BIOME_LINT: false
+          VALIDATE_GITLEAKS: false
+          VALIDATE_TRIVY: false
+          SUPPRESS_POSSUM: true
+          LINTER_RULES_PATH: .
+          DISABLE_ERRORS: true
+          SAVE_SUPER_LINTER_SUMMARY: true
+          FAIL_ON_INVALID_GITHUB_ACTIONS_EVENT_CONFIGURATION: true
+          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          UPDATE_EXISTING_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
+          MULTI_STATUS: false
+          ENABLE_GITHUB_ACTIONS_STEP_SUMMARY: true
+          REMOVE_ANSI_COLOR_CODES_FROM_OUTPUT: true
+          NO_COLOR: "1"
+          FORCE_COLOR: "0"
+          TERM: dumb
+
+  rp-secrets:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run TruffleHog
+        id: trufflehog
+        shell: bash
+        env:
+          TRUFFLEHOG_VERSION: "3.99.7@sha256:0d003fc3abc4e1565eca8462b992001314de51451e96e3c44de80d116794d5d1"
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            --network none \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            "ghcr.io/trufflesecurity/trufflehog:${TRUFFLEHOG_VERSION}" \
+            git file:///repo \
+            --since-commit "$BASE_SHA" \
+            --branch "$HEAD_SHA" \
+            --no-verification \
+            --no-update \
+            --no-ignore-tag \
+            --results=verified,unverified,unknown \
+            --fail-on-scan-errors \
+            --fail > /dev/null
+
+      - name: Run Gitleaks
+        id: gitleaks
+        if: >-
+          !cancelled() &&
+          (steps.trufflehog.outcome == 'success' ||
+           steps.trufflehog.outcome == 'failure')
+        shell: bash
+        env:
+          GITLEAKS_VERSION: "v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+          GITLEAKS_CONFIG_TOML: |
+            [extend]
+            useDefault = true
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            --network none \
+            -e GITLEAKS_CONFIG_TOML \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            "ghcr.io/gitleaks/gitleaks:${GITLEAKS_VERSION}" \
+            git /repo \
+            --log-opts="$BASE_SHA..$HEAD_SHA" \
+            --redact=100 \
+            --ignore-gitleaks-allow \
+            --gitleaks-ignore-path=/tmp \
+            --exit-code=1
+
+      - name: Comment on pull request
+        if: >-
+          failure() &&
+          (steps.trufflehog.outcome == 'failure' ||
+           steps.gitleaks.outcome == 'failure') &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TRUFFLEHOG_OUTCOME: ${{ steps.trufflehog.outcome }}
+          GITLEAKS_OUTCOME: ${{ steps.gitleaks.outcome }}
+        run: |
+          set -euo pipefail
+
+          scanner_status() {
+            case "$1" in
+              success) echo ":white_check_mark: Success" ;;
+              failure) echo ":x: Failure" ;;
+              *) echo ":warning: Skipped" ;;
+            esac
+          }
+
+          TRUFFLEHOG_STATUS="$(scanner_status "$TRUFFLEHOG_OUTCOME")"
+          GITLEAKS_STATUS="$(scanner_status "$GITLEAKS_OUTCOME")"
+
+          gh pr comment "$PR_NUMBER" \
+            --repo "$GITHUB_REPOSITORY" \
+            --body "$(cat <<EOF
+          ## Secret Scan Summary
+
+          | Scanner | Status |
+          |---|---|
+          | TRUFFLEHOG | $TRUFFLEHOG_STATUS |
+          | GITLEAKS | $GITLEAKS_STATUS |
+          | Credential verification | Disabled |
+          | Scan scope | Incoming commits |
+
+          **Potential secrets detected or scan failed.**
+
+          Please review the incoming commits before merging.
+
+          [View workflow results]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+
+          ---
+
+          Powered by [TruffleHog](https://github.com/trufflesecurity/trufflehog) and [Gitleaks](https://github.com/gitleaks/gitleaks)
+          EOF
+          )"
+
+  rp-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Bearer
+
+      - name: Run Bearer
+        id: bearer
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" \
+            -w "$GITHUB_WORKSPACE" \
+            "$BEARER_IMAGE" \
+            scan . \
+            --severity critical,high \
+            --format sarif \
+            --hide-progress-bar \
+            --exit-code 0 \
+            > "$RUNNER_TEMP/bearer.sarif"
+
+          jq 'del(.runs[].results[]?.partialFingerprints.primaryLocationLineHash)' \
+            "$RUNNER_TEMP/bearer.sarif" \
+            > "$RUNNER_TEMP/bearer-normalized.sarif"
+
+          mv "$RUNNER_TEMP/bearer-normalized.sarif" \
+            "$RUNNER_TEMP/bearer.sarif"
+
+          jq -e '
+            .version == "2.1.0" and
+            (.runs | type == "array" and length > 0)
+          ' "$RUNNER_TEMP/bearer.sarif" > /dev/null
+
+      - name: Upload Bearer SARIF
+        if: ${{ !cancelled() && steps.bearer.outcome == 'success' }}
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: ${{ runner.temp }}/bearer.sarif
+          category: bearer
+
+      # Trivy
+
+      - name: Run Trivy
+        id: trivy
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" \
+            -w "$GITHUB_WORKSPACE" \
+            "$TRIVY_IMAGE" \
+            fs \
+            --scanners vuln,misconfig \
+            --severity HIGH,CRITICAL \
+            --format sarif \
+            --no-progress \
+            --exit-code 0 \
+            --skip-files "openwebui/package.json" \
+            --skip-files "openwebui/package-lock.json" \
+            --skip-files "openwebui/pyproject.toml" \
+            --skip-files "openwebui/uv.lock" \
+            --skip-files "openwebui/backend/requirements*.txt" \
+            --skip-files "openwebui/backend/requirements*.lock" \
+            --skip-files "openwebui/crypto/encryption/Cargo.toml" \
+            --skip-files "openwebui/crypto/encryption/Cargo.lock" \
+            --skip-files "openwebui/crypto/encryption/rust-toolchain.toml" \
+            --skip-files "openwebui/**/Dockerfile*" \
+            --skip-files "openwebui/**/docker-compose*.y*ml" \
+            --skip-files "openwebui/**/compose*.y*ml" \
+            . > "$RUNNER_TEMP/trivy.sarif"
+
+          jq -e '
+            .version == "2.1.0" and
+            (.runs | type == "array" and length > 0)
+          ' "$RUNNER_TEMP/trivy.sarif" > /dev/null
+
+      - name: Upload Trivy SARIF
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy
+
+      # Bandit
+
+      - name: Set up Python
+        id: python
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+
+      - name: Install uv
+        id: uv
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version-file: pyproject.toml
+
+      - name: Validate uv lockfile
+        id: lockfile
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' }}
+        run: uv lock --check
+
+      - name: Run Bandit
+        id: bandit
+        if: ${{ !cancelled() && steps.lockfile.outcome == 'success' }}
+        shell: bash
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/bandit-venv
+        run: |
+          set -euo pipefail
+
+          uv run --locked --only-group security bandit \
+            -r . \
+            -c pyproject.toml \
+            --severity-level medium \
+            --confidence-level high \
+            --format sarif \
+            --exit-zero \
+            --output "$RUNNER_TEMP/bandit.sarif"
+
+          jq -e '
+            .version == "2.1.0" and
+            (.runs | type == "array" and length > 0) and
+            ([
+              .runs[].invocations[]? |
+              (
+                .toolConfigurationNotifications[]?,
+                .toolExecutionNotifications[]?
+              ) |
+              select(.level == "error")
+            ] | length == 0)
+          ' "$RUNNER_TEMP/bandit.sarif" > /dev/null
+
+      - name: Upload Bandit SARIF
+        if: ${{ !cancelled() && steps.bandit.outcome == 'success' }}
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: ${{ runner.temp }}/bandit.sarif
+          category: bandit
