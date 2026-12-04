@@ -1,4 +1,5 @@
-name: Publish Development Container
+---
+name: Publish Development Containers
 
 on:
   release:
@@ -13,10 +14,17 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish Development Container
+    name: Publish Development Container (${{ matrix.variant }})
     if: github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - cpu
+          - slim
 
     permissions:
       contents: read
@@ -61,20 +69,21 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ./containers/Dockerfile.dev
-        
+          file: ./containers/${{ matrix.variant }}/Dockerfile.dev
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.versions.outputs.release_version }}-dev
-            ghcr.io/${{ github.repository }}:dev
+            ghcr.io/${{ github.repository }}:${{ steps.versions.outputs.release_version }}-${{ matrix.variant }}-dev
+            ghcr.io/${{ github.repository }}:${{ matrix.variant }}-dev
           labels: |
-            org.opencontainers.image.version=${{ steps.versions.outputs.release_version }}-dev
+            org.opencontainers.image.version=${{ steps.versions.outputs.release_version }}-${{ matrix.variant }}-dev
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=CanChat Labs (${{ matrix.variant }})
           build-args: |
             NODE_VERSION=${{ steps.versions.outputs.node_version }}
             PYTHON_VERSION=${{ steps.versions.outputs.python_version }}
             UV_VERSION=${{ steps.versions.outputs.uv_version }}
             BUILD_HASH=${{ github.sha }}
             BUILD_CHANNEL=dev
+...
