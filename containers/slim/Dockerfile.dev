@@ -24,7 +24,7 @@ RUN apk add --no-cache git
 
 ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
     CYPRESS_INSTALL_BINARY=0 \
-    NODE_OPTIONS=--max-old-space-size=2048
+    NODE_OPTIONS=--max-old-space-size=12288
 
 COPY package.json package-lock.json .npmrc ./
 
@@ -37,10 +37,7 @@ COPY openwebui/ ./
 ENV APP_BUILD_HASH=${BUILD_HASH} \
     APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 
-RUN npm run crypto:verify && \
-    npm run pyodide:fetch && \
-    node --max-old-space-size=2048 node_modules/vite/bin/vite.js build && \
-    find build -type f -name '*.map' -delete
+RUN USE_SLIM=true npm run build -- --sourcemap false
 
 # ------------------------------------------------------------------
 # Dependency management
