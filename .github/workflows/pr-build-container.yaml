@@ -1,3 +1,4 @@
+---
 name: Container Build
 
 on:
@@ -15,9 +16,16 @@ concurrency:
 
 jobs:
   build:
-    name: Build Container
+    name: Build Container (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - cpu
+          - slim
 
     steps:
       - name: Checkout repository
@@ -48,7 +56,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ./containers/Dockerfile.dev
+          file: ./containers/${{ matrix.variant }}/Dockerfile.dev
           platforms: linux/amd64
           push: false
           build-args: |
@@ -57,3 +65,4 @@ jobs:
             UV_VERSION=${{ steps.versions.outputs.uv_version }}
             BUILD_HASH=${{ github.sha }}
             BUILD_CHANNEL=main
+...
