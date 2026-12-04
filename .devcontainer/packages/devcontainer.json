@@ -5,19 +5,14 @@
     "ghcr.io/gccloudone-aurora-collab/devcontainer-features/enhanced-custom-root-ca"
   ],
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {
-      "version": "none",
-      "npmVersion": "none",
-      "pnpmVersion": "none"
-    },
-    "ghcr.io/devcontainers-extra/features/uv:1": {
-      "version": "0.12.10"
-    },
+    "ghcr.io/devcontainers/features/node:2": {},
     "ghcr.io/gccloudone-aurora-collab/devcontainer-features/enhanced-custom-root-ca:4": {
       "sources": "https://raw.githubusercontent.com/gccloudone-aurora-collab/goc-root-cert-mirror/main/certs/GoC-GdC-Root-A.crt",
       "fingerprints": "FE:E0:9E:77:43:BF:D4:3E:D7:D4:D3:ED:50:6C:C7:9D:2D:90:70:FF:A9:29:91:16:87:D4:27:33:70:BE:A3:06",
       "allowInsecureDownload": true
-    }
+    },
+    "ghcr.io/postfinance/devcontainer-features/jfrog-cli:1": {},
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {}
   },
   "containerEnv": {
     "NODE_EXTRA_CA_CERTS": "/etc/ssl/certs/ca-certificates.crt",
@@ -25,13 +20,32 @@
     "ONNXRUNTIME_NODE_INSTALL_CUDA": "skip",
     "CYPRESS_INSTALL_BINARY": "0"
   },
-"postCreateCommand": "bash -c 'source \"$NVM_DIR/nvm.sh\" --no-use && nvm install && nvm alias default \"$(cat .nvmrc)\" && npm install -g \"npm@$(node -p \"require(\\\"./package.json\\\").engines.npm\")\" && uv venv --allow-existing'"    "vscode": {
-      "extensions": [
-        "esbenp.prettier-vscode",
-        "ms-python.python",
-        "charliermarsh.ruff",
-        "svelte.svelte-vscode"
-      ]
-    }
+  "remoteEnv": {
+    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
+  },
+  "postCreateCommand": "bash .devcontainer/packages/post-create.sh",
+"customizations": {
+  "vscode": {
+    "settings": {
+      "python.analysis.languageServerMode": "light",
+      "python.analysis.diagnosticMode": "openFilesOnly",
+      "python.analysis.indexing": false,
+      "python.analysis.exclude": [
+        "**"
+      ],
+      "files.watcherExclude": {
+        "**/.venv/**": true,
+        "**/node_modules/**": true,
+        "**/__pycache__/**": true,
+        "**/.svelte-kit/**": true
+      }
+    },
+    "extensions": [
+      "esbenp.prettier-vscode",
+      "ms-python.python",
+      "charliermarsh.ruff",
+      "svelte.svelte-vscode"
+    ]
   }
+}
 }
