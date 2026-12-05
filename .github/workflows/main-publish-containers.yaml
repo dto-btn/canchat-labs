@@ -1,0 +1,368 @@
+---
+name: Publish Containers
+
+on:
+  release:
+    types:
+      - published
+
+permissions: {}
+
+env:
+  JF_URL: "https://artifacts-artefacts.devops.cloud-nuage.canada.ca"
+  JF_REGISTRY: "artifacts-artefacts.devops.cloud-nuage.canada.ca"
+  TRIVY_GATE_SEVERITY: "CRITICAL"
+
+concurrency:
+  group: publish-containers
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish Container (${{ matrix.image_name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cpu
+            target: runtime
+            image_name: cpu
+
+          - variant: cpu
+            target: debug
+            image_name: cpu-debug
+
+          - variant: slim
+            target: runtime
+            image_name: slim
+
+          - variant: slim
+            target: debug
+            image_name: slim-debug
+
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      DOCKERFILE: containers/${{ matrix.variant }}/Dockerfile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # --------------------------------------------------
+      # Centralized version management
+      # --------------------------------------------------
+
+      - name: Read project versions
+        id: versions
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          NODE_VERSION=$(cat .nvmrc)
+          PYTHON_VERSION=$(sed -nE 's/^requires-python = ">=([0-9]+\.[0-9]+),<[^"]+"$/\1/p' pyproject.toml)
+          UV_VERSION=$(sed -nE 's/^required-version = "==([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml)
+          RUST_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          RELEASE_VERSION="${RELEASE_TAG#v}"
+
+          test -n "$NODE_VERSION"
+          test -n "$PYTHON_VERSION"
+          test -n "$UV_VERSION"
+          test -n "$RUST_VERSION"
+          test -n "$RELEASE_VERSION"
+
+          echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "python_version=$PYTHON_VERSION" >> "$GITHUB_OUTPUT"
+          echo "uv_version=$UV_VERSION" >> "$GITHUB_OUTPUT"
+          echo "rust_version=$RUST_VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Node:    $NODE_VERSION"
+          echo "Python:  $PYTHON_VERSION"
+          echo "uv:      $UV_VERSION"
+          echo "Rust:    $RUST_VERSION"
+          echo "Release: $RELEASE_VERSION"
+
+      - name: Prepare container tags
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.versions.outputs.release_version }}
+          IMAGE_NAME: ${{ matrix.image_name }}
+        run: |
+          set -euo pipefail
+
+          echo "VERSIONED_IMAGE=${IMAGE}:${RELEASE_VERSION}-${IMAGE_NAME}" >> "$GITHUB_ENV"
+          echo "ROLLING_IMAGE=${IMAGE}:${IMAGE_NAME}" >> "$GITHUB_ENV"
+
+      # --------------------------------------------------
+      # GC Secure Artifacts authentication
+      # --------------------------------------------------
+
+      - name: Setup JFrog CLI
+        id: setup-jfrog-cli
+        uses: jfrog/setup-jfrog-cli@1641575d87647fb969c0545f0b6a76873e328b7c # v5.0.0
+        with:
+          oidc-provider-name: github-oidc
+
+      - name: GC Secure Artifacts Docker login
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ${{ env.JF_REGISTRY }}
+          username: ${{ steps.setup-jfrog-cli.outputs.oidc-user }}
+          password: ${{ steps.setup-jfrog-cli.outputs.oidc-token }}
+
+      # --------------------------------------------------
+      # Container build
+      # --------------------------------------------------
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build container image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ env.DOCKERFILE }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          sbom: false
+          provenance: false
+          tags: ${{ env.VERSIONED_IMAGE }}
+          labels: |
+            org.opencontainers.image.title=CanChat Labs
+            org.opencontainers.image.version=${{ steps.versions.outputs.release_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=CanChat Labs (${{ matrix.image_name }})
+          build-args: |
+            NODE_VERSION=${{ steps.versions.outputs.node_version }}
+            PYTHON_VERSION=${{ steps.versions.outputs.python_version }}
+            UV_VERSION=${{ steps.versions.outputs.uv_version }}
+            RUST_VERSION=${{ steps.versions.outputs.rust_version }}
+            BUILD_HASH=${{ github.sha }}
+            BUILD_CHANNEL=${{ github.event.release.prerelease && 'dev' || 'main' }}
+
+      # --------------------------------------------------
+      # Container security scanning
+      # --------------------------------------------------
+
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+
+      - name: Detect Trivy ignore file
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+
+          container_dir="$(dirname "$DOCKERFILE")"
+          target_ignore="$container_dir/.trivyignore.$TARGET"
+          variant_ignore="$container_dir/.trivyignore"
+
+          if [ -f "$target_ignore" ]; then
+            echo "TRIVY_IGNOREFILE=$target_ignore" >> "$GITHUB_ENV"
+            echo "Using $target_ignore"
+          elif [ -f "$variant_ignore" ]; then
+            echo "TRIVY_IGNOREFILE=$variant_ignore" >> "$GITHUB_ENV"
+            echo "Using $variant_ignore"
+          elif [ -f ".trivyignore" ]; then
+            echo "TRIVY_IGNOREFILE=.trivyignore" >> "$GITHUB_ENV"
+            echo "Using repository-level .trivyignore"
+          else
+            echo "No Trivy ignore file found"
+          fi
+
+      - name: Enforce Trivy vulnerability gate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          trivy image \
+            --image-src docker \
+            --scanners vuln,secret \
+            --severity "$TRIVY_GATE_SEVERITY" \
+            --format table \
+            --exit-code 1 \
+            "$VERSIONED_IMAGE"
+
+      # --------------------------------------------------
+      # Software Bill of Materials (SBOM)
+      # --------------------------------------------------
+
+      - name: Generate container SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          trivy image \
+            --image-src docker \
+            --format spdx-json \
+            --output sbom.spdx.json \
+            "$VERSIONED_IMAGE"
+
+          jq -e '.spdxVersion == "SPDX-2.3"' sbom.spdx.json
+
+      # --------------------------------------------------
+      # Container publishing
+      # --------------------------------------------------
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish versioned container image
+        id: publish
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker push "$VERSIONED_IMAGE" | tee push.log
+
+          DIGEST=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' push.log | tail -n 1)
+
+          if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Unable to determine published image digest."
+            exit 1
+          fi
+
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+
+          echo "Published $IMAGE@$DIGEST"
+
+      # --------------------------------------------------
+      # Cryptographic container signing
+      # --------------------------------------------------
+
+      - name: Setup Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign container image
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cosign sign --yes "$IMAGE@$IMAGE_DIGEST"
+
+      # --------------------------------------------------
+      # Signed build provenance
+      # --------------------------------------------------
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+
+      # --------------------------------------------------
+      # Signed Software Bill of Materials
+      # --------------------------------------------------
+
+      - name: Attest container SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      # --------------------------------------------------
+      # Supply chain verification
+      # --------------------------------------------------
+
+      - name: Verify container signature
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cosign verify \
+            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE@$IMAGE_DIGEST"
+
+      - name: Verify build provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          gh attestation verify \
+            "oci://$IMAGE@$IMAGE_DIGEST" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "${GITHUB_WORKFLOW_REF%@*}" \
+            --predicate-type "https://slsa.dev/provenance/v1"
+
+      - name: Verify SBOM attestation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          gh attestation verify \
+            "oci://$IMAGE@$IMAGE_DIGEST" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "${GITHUB_WORKFLOW_REF%@*}" \
+            --predicate-type "https://spdx.dev/Document/v2.3"
+
+      # --------------------------------------------------
+      # Promote verified container
+      # --------------------------------------------------
+
+      - name: Publish rolling container tag
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker buildx imagetools create \
+            --prefer-index=false \
+            --tag "$ROLLING_IMAGE" \
+            "$IMAGE@$IMAGE_DIGEST"
+
+          echo "Promoted $IMAGE@$IMAGE_DIGEST to $ROLLING_IMAGE"
+
+      # --------------------------------------------------
+      # Publishing summary
+      # --------------------------------------------------
+
+      - name: Generate publishing summary
+        shell: bash
+        run: |
+          {
+            echo "## Container Publishing"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Image | $IMAGE |"
+            echo "| Versioned tag | $VERSIONED_IMAGE |"
+            echo "| Rolling tag | $ROLLING_IMAGE |"
+            echo "| Digest | $IMAGE_DIGEST |"
+            echo "| Vulnerability gate | Passed |"
+            echo "| SBOM | SPDX 2.3 |"
+            echo "| Cryptographic signature | Verified |"
+            echo "| Build provenance | Verified |"
+            echo "| SBOM attestation | Verified |"
+          } >> "$GITHUB_STEP_SUMMARY"
+...
