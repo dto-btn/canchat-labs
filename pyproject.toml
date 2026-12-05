@@ -83,11 +83,17 @@ dependencies = [
 requires-python = ">=3.12,<3.13"
 
 [project.optional-dependencies]
-# Shared by the full CPU and CUDA profiles.
+# Full upstream compatibility, including ChromaDB.
 full = [
+    "canchat-labs[full-no-chroma]",
+    "chromadb==1.5.9",
+]
+
+
+# Shared by the full CPU and CUDA profiles.
+full-no-chroma = [
     "brotlicffi==1.2.1.0",
     "anthropic==0.125.0",
-    "chromadb==1.5.9",
     "weaviate-client==4.20.3",
     "opensearch-py==3.2.0",
     "transformers==5.22.2",
@@ -100,7 +106,7 @@ full = [
     "python-docx==1.2.0",
     "python-pptx==1.0.2",
     "msoffcrypto-tool==6.1.0",
-    "pypandoc==1.17",
+    "pypandoc-binary==1.17",
     "pandas==3.1.1",
     "openpyxl==3.1.5",
     "pyxlsb==1.0.10",
@@ -134,14 +140,14 @@ slim = [
 ]
 
 cpu = [
-    "canchat-labs[full]",
+    "canchat-labs[full-no-chroma]",
     "torch<=2.13.0", # Keep the Raspberry Pi compatibility cap.
     "torchvision==0.24.1",
     "torchaudio==2.9.1",
 ]
 
 cuda = [
-    "canchat-labs[full]",
+    "canchat-labs[full-no-chroma]",
     "torch<=2.13.0",
     "torchvision==0.24.1",
     "torchaudio==2.9.1",
@@ -219,6 +225,7 @@ required-environments = [
 conflicts = [
     [{ extra = "cpu" }, { extra = "cuda" }, { extra = "slim" }],
     [{ extra = "full" }, { extra = "slim" }],
+    [{ extra = "full-no-chroma" }, { extra = "slim" }],
     [{ extra = "all" }, { extra = "cuda" }, { extra = "slim" }],
 ]
 

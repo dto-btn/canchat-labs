@@ -14,10 +14,14 @@ FROM --platform=$BUILDPLATFORM artifacts-artefacts.devops.cloud-nuage.canada.ca/
 
 ARG RUST_VERSION
 
+# This intermediate build stage is not shipped as a runtime image.
+# hadolint ignore=DL3002,DL3066
 USER root
 
 WORKDIR /app
 
+# Use current packages from the configured Chainguard APK repository.
+# hadolint ignore=DL3018
 RUN apk add --no-cache rustup python3
 
 ENV RUSTUP_HOME=/opt/rustup \
@@ -40,9 +44,8 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 
 RUN rustup toolchain install "${RUST_VERSION}" \
     --profile minimal \
-    --target wasm32-unknown-unknown
-
-RUN rustup default "${RUST_VERSION}"
+    --target wasm32-unknown-unknown && \
+    rustup default "${RUST_VERSION}"
 
 COPY openwebui/crypto/encryption/src/ \
     ./openwebui/crypto/encryption/src/
@@ -52,12 +55,15 @@ COPY openwebui/crypto/encryption/src/ \
 RUN rustc --version && \
     cargo --version && \
     rustdoc --version && \
-    rustup target list --installed
-
-RUN test "$(rustc --version | cut -d ' ' -f 2)" = "$RUST_VERSION" && \
-    test "$(rustdoc --version | cut -d ' ' -f 2)" = "$RUST_VERSION"
-
-RUN test -d "$(rustc --print target-libdir --target wasm32-unknown-unknown)"
+    rustup target list --installed && \
+    rustc_version="$(rustc --version)" && \
+    rustc_version="${rustc_version#rustc }" && \
+    test "${rustc_version%% *}" = "$RUST_VERSION" && \
+    rustdoc_version="$(rustdoc --version)" && \
+    rustdoc_version="${rustdoc_version#rustdoc }" && \
+    test "${rustdoc_version%% *}" = "$RUST_VERSION" && \
+    target_libdir="$(rustc --print target-libdir --target wasm32-unknown-unknown)" && \
+    test -d "$target_libdir"
 
 # Install matching wasm-bindgen CLI
 
@@ -66,23 +72,17 @@ RUN cargo install wasm-bindgen-cli \
     --locked \
     --root /usr/local
 
-# Test centrally managed Rust dependencies
+# Test Rust dependencies, compile WASM, and generate browser artifacts
 
-RUN cargo test --locked
-
-# Compile WebAssembly
-
-RUN cargo build --locked \
-    --release \
-    --target wasm32-unknown-unknown
-
-# Generate browser-compatible WASM artifacts
-
-RUN /usr/local/bin/wasm-bindgen \
-    --target web \
-    --out-name encryption \
-    --out-dir /app/wasm \
-    /app/target/wasm32-unknown-unknown/release/encryption.wasm
+RUN cargo test --locked && \
+    cargo build --locked \
+        --release \
+        --target wasm32-unknown-unknown && \
+    /usr/local/bin/wasm-bindgen \
+        --target web \
+        --out-name encryption \
+        --out-dir /app/wasm \
+        /app/target/wasm32-unknown-unknown/release/encryption.wasm
 
 # Generate WASM artifact metadata and license notices
 
@@ -103,10 +103,14 @@ FROM --platform=$BUILDPLATFORM artifacts-artefacts.devops.cloud-nuage.canada.ca/
 ARG BUILD_HASH
 ARG BUILD_CHANNEL
 
+# This intermediate build stage is not shipped as a runtime image.
+# hadolint ignore=DL3002,DL3066
 USER root
 
 WORKDIR /app
 
+# Use current packages from the configured Chainguard APK repository.
+# hadolint ignore=DL3018
 RUN apk add --no-cache git
 
 ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
@@ -117,7 +121,8 @@ COPY package.json package-lock.json .npmrc ./
 
 RUN npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
 
-RUN npm ci
+# hadolint ignore=DL3059
+RUN npm --version && npm ci
 
 COPY openwebui/ ./
 
@@ -146,10 +151,9 @@ COPY --from=wasm-builder /app/wasm-metadata/metadata.json \
 
 RUN CRYPTO_SOURCE_REVISION="${BUILD_HASH}" \
     node scripts/encryption/artifact.mjs \
-        --write \
-        --metadata /tmp/wasm-metadata.json
-
-RUN npm run crypto:verify
+    --write \
+    --metadata /tmp/wasm-metadata.json && \
+    npm run crypto:verify
 
 ENV APP_BUILD_HASH=${BUILD_HASH} \
     APP_BUILD_CHANNEL=${BUILD_CHANNEL}
@@ -168,6 +172,8 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
 FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS python-builder
 
+# This intermediate build stage is not shipped as a runtime image.
+# hadolint ignore=DL3002,DL3066
 USER root
 
 ENV UV_LINK_MODE=copy \
@@ -193,7 +199,7 @@ RUN mkdir -p /app/backend/data
 # Python runtime
 # ------------------------------------------------------------------
 
-FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS runtime
+FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS runtime-base
 
 ARG BUILD_HASH
 
@@ -213,6 +219,8 @@ ENV ENV=prod \
     DO_NOT_TRACK=true \
     ANONYMIZED_TELEMETRY=false
 
+# These values are paths and a tokenizer name, not credentials.
+# hadolint ignore=DL3064
 ENV DATA_DIR=/app/backend/data \
     TIKTOKEN_ENCODING_NAME=cl100k_base \
     TIKTOKEN_CACHE_DIR=/app/backend/data/cache/tiktoken \
@@ -235,17 +243,18 @@ COPY --from=frontend /app/package.json /app/package.json
 
 # Prepare writable directories
 
-COPY --chown=65532:65532 --from=python-builder \
+COPY --chown=nonroot:nonroot --from=python-builder \
     /app/backend/data /app/backend/data
 
-COPY --chown=65532:65532 --from=frontend \
+COPY --chown=nonroot:nonroot --from=frontend \
     /app/backend/open_webui/static /app/backend/open_webui/static
 
 # Container startup script
 
 COPY monkey-patch/container-startup-script/startup.py /app/backend/startup.py
 
-USER 65532:65532
+# hadolint ignore=DL3066
+USER nonroot
 
 EXPOSE 8080
 
@@ -254,3 +263,86 @@ HEALTHCHECK CMD ["/opt/venv/bin/python", "-c", "import os,json,urllib.request,sy
 ENTRYPOINT ["/opt/venv/bin/python"]
 
 CMD ["startup.py"]
+
+
+
+# ------------------------------------------------------------------
+# Development image
+# ------------------------------------------------------------------
+
+FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS debug
+
+ARG BUILD_HASH
+
+# Temporarily run as root to install development tools.
+# hadolint ignore=DL3066
+USER root
+
+# Development and troubleshooting tools
+
+# Use current packages from the configured Chainguard APK repository.
+# hadolint ignore=DL3018
+RUN apk add --no-cache \
+    bash \
+    git \
+    curl \
+    jq \
+    vim
+
+# Install centrally managed uv version
+
+COPY --from=uv /uv /usr/local/bin/uv
+
+# Reuse the production application and dependencies
+
+COPY --chown=nonroot:nonroot --from=runtime-base /opt/venv /opt/venv
+COPY --chown=nonroot:nonroot --from=runtime-base /app /app
+
+# Include dependency management files for developers
+
+COPY --chown=nonroot:nonroot pyproject.toml uv.lock /app/
+
+ENV ENV=prod \
+    PORT=8080 \
+    DOCKER=true \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/nonroot \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    USE_CUDA_DOCKER=false \
+    USE_OLLAMA_DOCKER=false \
+    USE_SLIM_DOCKER=true \
+    ENABLE_OLLAMA_API=false \
+    SCARF_NO_ANALYTICS=true \
+    DO_NOT_TRACK=true \
+    ANONYMIZED_TELEMETRY=false
+
+# hadolint ignore=DL3064
+ENV DATA_DIR=/app/backend/data \
+    TIKTOKEN_ENCODING_NAME=cl100k_base \
+    TIKTOKEN_CACHE_DIR=/app/backend/data/cache/tiktoken \
+    WEBUI_SECRET_KEY_FILE=/app/backend/data/.webui_secret_key
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+
+ENV WEBUI_BUILD_HASH=${BUILD_HASH}
+
+WORKDIR /app/backend
+
+# hadolint ignore=DL3066
+USER nonroot
+
+EXPOSE 8080
+
+HEALTHCHECK CMD ["/opt/venv/bin/python", "-c", "import os,json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:'+os.getenv('PORT','8080')+'/health',timeout=5)).get('status') is True else 1)"]
+
+ENTRYPOINT ["/opt/venv/bin/python"]
+
+CMD ["startup.py"]
+
+# Standard runtime image (default target)
+
+FROM runtime-base AS runtime
