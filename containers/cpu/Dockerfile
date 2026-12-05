@@ -218,7 +218,6 @@ COPY --from=python-base / /runtime-root
 RUN apk add --no-cache --no-scripts --root /runtime-root \
         ffmpeg \
         git \
-        pandoc \
         libstdc++ \
         libgomp && \
     ldconfig -r /runtime-root
@@ -303,7 +302,7 @@ RUN ["/opt/venv/bin/python", "-c", "import torch, torchvision, torchaudio, cv2, 
 
 # Validate the document and audio processing executables as nonroot.
 # hadolint ignore=DL3059
-RUN ["/opt/venv/bin/python", "-c", "import subprocess; subprocess.run(['ffmpeg', '-version'], check=True); subprocess.run(['ffprobe', '-version'], check=True); subprocess.run(['pandoc', '--version'], check=True); subprocess.run(['git', '--version'], check=True)"]
+RUN ["/opt/venv/bin/python", "-c", "import subprocess; import pypandoc; print(pypandoc.get_pandoc_version()); subprocess.run(['ffmpeg', '-version'], check=True); subprocess.run(['ffprobe', '-version'], check=True); subprocess.run(['git', '--version'], check=True)"]
 
 # Preload the same models as the original CPU image, without requiring a shell.
 # hadolint ignore=DL3059
@@ -348,7 +347,6 @@ RUN apk add --no-cache \
     jq \
     libgomp \
     libstdc++ \
-    pandoc \
     vim
 
 # Install centrally managed uv version
