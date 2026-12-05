@@ -58,7 +58,7 @@ dependencies = [
     "pillow==13.0.0",
     "rank-bm25==0.2.2",
     "black==26.10.1",
-    "youtube-transcript-api==1.2.4",
+    "youtube-transcript-api==1.2.5",
     "azure-ai-documentintelligence==1.0.2",
     "azure-identity==1.27.0",
     "azure-search-documents==12.1.0",
@@ -112,7 +112,7 @@ full-no-chroma = [
     "pyxlsb==1.0.10",
     "xlrd==2.0.2",
     "sentencepiece==0.2.3",
-    "soundfile==0.13.1",
+    "soundfile==0.14.0",
     "opencv-python-headless==5.1.0.95",
     "rapidocr==3.10.0",
     "onnxruntime==1.32.0",
@@ -128,7 +128,7 @@ full-no-chroma = [
     "elasticsearch==9.5.1",
     "pinecone==10.3.0",
     "oracledb==3.4.2",
-    "av==14.0.1", # Caution: Set due to FATAL FIPS SELFTEST FAILURE, see discussion https://github.com/open-webui/open-webui/discussions/15720
+    "av==14.4.0", # Caution: Set due to FATAL FIPS SELFTEST FAILURE, see discussion https://github.com/open-webui/open-webui/discussions/15720
     "colbert-ai==0.2.22",
     "canchat-labs[unstructured]",
 ]
