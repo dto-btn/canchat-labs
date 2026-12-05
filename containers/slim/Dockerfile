@@ -193,7 +193,7 @@ RUN mkdir -p /app/backend/data
 # Python runtime
 # ------------------------------------------------------------------
 
-FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS runtime
+FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS production-runtime
 
 ARG BUILD_HASH
 
@@ -254,3 +254,82 @@ HEALTHCHECK CMD ["/opt/venv/bin/python", "-c", "import os,json,urllib.request,sy
 ENTRYPOINT ["/opt/venv/bin/python"]
 
 CMD ["startup.py"]
+
+
+
+# ------------------------------------------------------------------
+# Development image
+# ------------------------------------------------------------------
+
+FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS development
+
+ARG BUILD_HASH
+
+USER root
+
+# Development and troubleshooting tools
+
+RUN apk add --no-cache \
+    bash \
+    git \
+    curl \
+    jq \
+    vim
+
+# Install centrally managed uv version
+
+COPY --from=uv /uv /usr/local/bin/uv
+
+# Reuse the production application and dependencies
+
+COPY --chown=65532:65532 --from=production-runtime /opt/venv /opt/venv
+COPY --chown=65532:65532 --from=production-runtime /app /app
+
+# Include dependency management files for developers
+
+COPY --chown=65532:65532 pyproject.toml uv.lock /app/
+
+ENV ENV=prod \
+    PORT=8080 \
+    DOCKER=true \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/nonroot \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    USE_CUDA_DOCKER=false \
+    USE_OLLAMA_DOCKER=false \
+    USE_SLIM_DOCKER=true \
+    ENABLE_OLLAMA_API=false \
+    SCARF_NO_ANALYTICS=true \
+    DO_NOT_TRACK=true \
+    ANONYMIZED_TELEMETRY=false
+
+ENV DATA_DIR=/app/backend/data \
+    TIKTOKEN_ENCODING_NAME=cl100k_base \
+    TIKTOKEN_CACHE_DIR=/app/backend/data/cache/tiktoken \
+    WEBUI_SECRET_KEY_FILE=/app/backend/data/.webui_secret_key
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+
+ENV WEBUI_BUILD_HASH=${BUILD_HASH}
+
+WORKDIR /app/backend
+
+USER 65532:65532
+
+EXPOSE 8080
+
+HEALTHCHECK CMD ["/opt/venv/bin/python", "-c", "import os,json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:'+os.getenv('PORT','8080')+'/health',timeout=5)).get('status') is True else 1)"]
+
+ENTRYPOINT ["/opt/venv/bin/python"]
+
+CMD ["startup.py"]
+
+# ------------------------------------------------------------------
+# Production image (default target)
+# ------------------------------------------------------------------
+
+FROM production-runtime AS production

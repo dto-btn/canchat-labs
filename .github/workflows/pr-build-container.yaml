@@ -1,3 +1,4 @@
+
 ---
 name: Container Build
 
@@ -10,22 +11,50 @@ on:
 permissions:
   contents: read
 
+env:
+  JF_URL: "https://artifacts-artefacts.devops.cloud-nuage.canada.ca"
+  JF_REGISTRY: "artifacts-artefacts.devops.cloud-nuage.canada.ca"
+  TRIVY_GATE_SEVERITY: "CRITICAL"
+  TRIVY_REPORT_SEVERITY: "HIGH,CRITICAL"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build Container (${{ matrix.variant }})
+    name: Build Container (${{ matrix.variant }}-${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
+      actions: read
 
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - cpu
-          - slim
+        include:
+          - variant: cpu
+            target: dev
+            dockerfile: containers/cpu/Dockerfile.dev
+            stage: ""
+
+          - variant: slim
+            target: dev
+            dockerfile: containers/slim/Dockerfile
+            stage: development
+
+          - variant: slim
+            target: prod
+            dockerfile: containers/slim/Dockerfile
+            stage: production
+
+    env:
+      IMAGE: canchat-labs:${{ matrix.variant }}-${{ matrix.target }}-${{ github.sha }}
+      DOCKERFILE: ${{ matrix.dockerfile }}
 
     steps:
       - name: Checkout repository
@@ -33,21 +62,81 @@ jobs:
         with:
           persist-credentials: false
 
+      # --------------------------------------------------
+      # Centralized version management
+      # --------------------------------------------------
+
       - name: Read project versions
         id: versions
         shell: bash
         run: |
+          set -euo pipefail
+
           NODE_VERSION=$(cat .nvmrc)
           PYTHON_VERSION=$(sed -nE 's/^requires-python = ">=([0-9]+\.[0-9]+),<[^"]+"$/\1/p' pyproject.toml)
           UV_VERSION=$(sed -nE 's/^required-version = "==([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml)
 
+          RUST_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+
           test -n "$NODE_VERSION"
           test -n "$PYTHON_VERSION"
           test -n "$UV_VERSION"
+          test -n "$RUST_VERSION"
 
           echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
           echo "python_version=$PYTHON_VERSION" >> "$GITHUB_OUTPUT"
           echo "uv_version=$UV_VERSION" >> "$GITHUB_OUTPUT"
+          echo "rust_version=$RUST_VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Node:   $NODE_VERSION"
+          echo "Python: $PYTHON_VERSION"
+          echo "uv:     $UV_VERSION"
+          echo "Rust:   $RUST_VERSION"
+
+      # --------------------------------------------------
+      # GC Secure Artifacts authentication
+      # --------------------------------------------------
+
+      - name: Check for GC Secure Artifacts usage
+        id: check-jfrog
+        shell: bash
+        env:
+          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          set -euo pipefail
+
+          if grep -Fq "$JF_REGISTRY" "$DOCKERFILE"; then
+            echo "Detected JFrog registry reference"
+
+            if [ "$IS_FORK" = "true" ]; then
+              echo "::error::JFrog authentication is unavailable for fork pull requests."
+              exit 1
+            fi
+
+            echo "uses_jfrog=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No JFrog registry reference detected"
+            echo "uses_jfrog=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup JFrog CLI
+        id: setup-jfrog-cli
+        if: steps.check-jfrog.outputs.uses_jfrog == 'true'
+        uses: jfrog/setup-jfrog-cli@1641575d87647fb969c0545f0b6a76873e328b7c # v5.0.0
+        with:
+          oidc-provider-name: github-oidc
+
+      - name: GC Secure Artifacts Docker login
+        if: steps.check-jfrog.outputs.uses_jfrog == 'true'
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ${{ env.JF_REGISTRY }}
+          username: ${{ steps.setup-jfrog-cli.outputs.oidc-user }}
+          password: ${{ steps.setup-jfrog-cli.outputs.oidc-token }}
+
+      # --------------------------------------------------
+      # Container build
+      # --------------------------------------------------
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -56,13 +145,105 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ./containers/${{ matrix.variant }}/Dockerfile.dev
+          file: ${{ env.DOCKERFILE }}
+          target: ${{ matrix.stage }}
           platforms: linux/amd64
           push: false
+          load: true
+          tags: ${{ env.IMAGE }}
           build-args: |
             NODE_VERSION=${{ steps.versions.outputs.node_version }}
             PYTHON_VERSION=${{ steps.versions.outputs.python_version }}
             UV_VERSION=${{ steps.versions.outputs.uv_version }}
+            RUST_VERSION=${{ steps.versions.outputs.rust_version }}
             BUILD_HASH=${{ github.sha }}
             BUILD_CHANNEL=main
-...
+
+      # --------------------------------------------------
+      # Container security scanning
+      # --------------------------------------------------
+
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+
+      - name: Detect Trivy ignore file
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+
+          container_dir="$(dirname "$DOCKERFILE")"
+          target_ignore="$container_dir/.trivyignore.$TARGET"
+          variant_ignore="$container_dir/.trivyignore"
+
+          if [ -f "$target_ignore" ]; then
+            echo "TRIVY_IGNOREFILE=$target_ignore" >> "$GITHUB_ENV"
+            echo "Using $target_ignore"
+          elif [ -f "$variant_ignore" ]; then
+            echo "TRIVY_IGNOREFILE=$variant_ignore" >> "$GITHUB_ENV"
+            echo "Using $variant_ignore"
+          elif [ -f ".trivyignore" ]; then
+            echo "TRIVY_IGNOREFILE=.trivyignore" >> "$GITHUB_ENV"
+            echo "Using repository-level .trivyignore"
+          else
+            echo "No Trivy ignore file found"
+          fi
+
+      - name: Generate Trivy SARIF report
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Scanning image: $IMAGE"
+
+          trivy image \
+            --image-src docker \
+            --scanners vuln,secret \
+            --severity "$TRIVY_REPORT_SEVERITY" \
+            --format sarif \
+            --exit-code 0 \
+            --output trivy-report.sarif \
+            "$IMAGE"
+
+      - name: Validate Trivy SARIF
+        id: validate-sarif
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          jq -e '.runs | type == "array"' trivy-report.sarif > /dev/null
+
+          runs_count="$(jq '.runs | length' trivy-report.sarif)"
+          results_count="$(jq '[.runs[]?.results[]?] | length' trivy-report.sarif)"
+
+          echo "SARIF runs: $runs_count"
+          echo "SARIF results: $results_count"
+
+          if [ "$runs_count" -eq 0 ]; then
+            echo "::notice::Skipping SARIF upload because no runs were generated."
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Trivy SARIF to GitHub
+        if: steps.validate-sarif.outputs.upload == 'true'
+        uses: github/codeql-action/upload-sarif@cdf488f595d80d6e07e03d4674febd5ab45fa938 # v4.37.9
+        with:
+          sarif_file: trivy-report.sarif
+          category: trivy-container-${{ matrix.variant }}-${{ matrix.target }}
+
+      - name: Enforce Trivy vulnerability gate
+        if: ${{ !cancelled() && steps.validate-sarif.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          trivy image \
+            --image-src docker \
+            --scanners vuln,secret \
+            --severity "$TRIVY_GATE_SEVERITY" \
+            --format table \
+            --exit-code 1 \
+            "$IMAGE"
