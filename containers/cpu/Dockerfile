@@ -6,6 +6,7 @@ ARG RUST_VERSION
 ARG BUILD_HASH=dev-build
 ARG BUILD_CHANNEL=main
 
+
 ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 ARG AUXILIARY_EMBEDDING_MODEL=TaylorAI/bge-micro-v2
 
@@ -247,6 +248,7 @@ ENV ENV=prod \
     USE_OLLAMA_DOCKER=false \
     USE_SLIM_DOCKER=false \
     ENABLE_OLLAMA_API=false \
+    VECTOR_DB=pgvector \
     SCARF_NO_ANALYTICS=true \
     DO_NOT_TRACK=true \
     ANONYMIZED_TELEMETRY=false
@@ -371,6 +373,7 @@ ENV ENV=prod \
     USE_OLLAMA_DOCKER=false \
     USE_SLIM_DOCKER=false \
     ENABLE_OLLAMA_API=false \
+    VECTOR_DB=pgvector \
     SCARF_NO_ANALYTICS=true \
     DO_NOT_TRACK=true \
     ANONYMIZED_TELEMETRY=false

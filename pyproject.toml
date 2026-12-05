@@ -87,7 +87,6 @@ requires-python = ">=3.12,<3.13"
 full = [
     "brotlicffi==1.2.1.0",
     "anthropic==0.125.0",
-    "chromadb==1.5.9",
     "weaviate-client==4.20.3",
     "opensearch-py==3.2.0",
     "transformers==5.22.2",
