@@ -3,9 +3,9 @@ name = "canchat-labs"
 version = "0.0.0"
 description = "Canchat Labs container dependency environment"
 dependencies = [
-    "fastapi==0.163.2",
+    "fastapi==0.165.0",
     "uvicorn[standard]==0.54.0",
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "python-multipart==0.0.34",
     "itsdangerous==2.2.0",
     "python-socketio==5.18.1",
