@@ -39,7 +39,7 @@ dependencies = [
     "redis==8.1.0",
     "hiredis==3.5.0",
     "pytz==2026.6",
-    "loguru==0.7.3",
+    "loguru==0.8.0",
     "asgiref==3.13.0",
     "tiktoken==0.14.0",
     "mcp==2.3.0",
