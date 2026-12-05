@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.7](https://github.com/dto-btn/canchat-labs/compare/v0.1.6...v0.1.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** pin dependencies ([#73](https://github.com/dto-btn/canchat-labs/issues/73)) ([b4dfa18](https://github.com/dto-btn/canchat-labs/commit/b4dfa18ba92ef1153aff781c53aa9c6bbdbb5483))
+* **deps:** remediate anyio and gitpython vulnerabilities ([#98](https://github.com/dto-btn/canchat-labs/issues/98)) ([8ac0ae7](https://github.com/dto-btn/canchat-labs/commit/8ac0ae7775e7d6cbac27f979354a3601f6f20819))
+* **deps:** replace dependency xlsx with @e965/xlsx 0.20.3 ([#96](https://github.com/dto-btn/canchat-labs/issues/96)) ([a595d46](https://github.com/dto-btn/canchat-labs/commit/a595d46ded1023bf72f4fe070fe65971a0f23736))
+* **deps:** resolve Python security vulnerabilities ([#112](https://github.com/dto-btn/canchat-labs/issues/112)) ([733cbef](https://github.com/dto-btn/canchat-labs/commit/733cbef0f1f9f4b70d6c7930aab1a3872748115e))
+* **deps:** update backend api ([#87](https://github.com/dto-btn/canchat-labs/issues/87)) ([034caf8](https://github.com/dto-btn/canchat-labs/commit/034caf8af840af3a24ed8bcf81da606655c29732))
+* **deps:** update charts and visualization ([#88](https://github.com/dto-btn/canchat-labs/issues/88)) ([5120a31](https://github.com/dto-btn/canchat-labs/commit/5120a3177f43133400c283088d7f95066dc63098))
+* **deps:** update cloud integrations ([#89](https://github.com/dto-btn/canchat-labs/issues/89)) ([1f4986b](https://github.com/dto-btn/canchat-labs/commit/1f4986bc5d0f0dde645fc3324df3f34f31648151))
+* **deps:** update dependency @pyscript/core to v0.7.31 ([#90](https://github.com/dto-btn/canchat-labs/issues/90)) ([26fe0f0](https://github.com/dto-btn/canchat-labs/commit/26fe0f029e9057e4d3ca84393cd0533a26fffeaa))
+* **deps:** update dependency pytz to v2026.6 ([#91](https://github.com/dto-btn/canchat-labs/issues/91)) ([bed91a4](https://github.com/dto-btn/canchat-labs/commit/bed91a42fb20b471c7c4fcd1a88076ee0a91ffd6))
+* **deps:** update dependency regex to v2026.11.15 ([#92](https://github.com/dto-btn/canchat-labs/issues/92)) ([00455ff](https://github.com/dto-btn/canchat-labs/commit/00455ff6d8f4c0154f10e7b7bd5dd2ef5e227700))
+* **deps:** update dependency regex to v2026.11.18 ([#97](https://github.com/dto-btn/canchat-labs/issues/97)) ([0cdd9b8](https://github.com/dto-btn/canchat-labs/commit/0cdd9b893de34c9bf1acb487656a509c53f08e89))
+* **deps:** update dependency typer to v0.29.1 ([#93](https://github.com/dto-btn/canchat-labs/issues/93)) ([e9498f8](https://github.com/dto-btn/canchat-labs/commit/e9498f814b794cba088bd69869f69bbc153322fa))
+* **deps:** update document processing ([#100](https://github.com/dto-btn/canchat-labs/issues/100)) ([9fffc52](https://github.com/dto-btn/canchat-labs/commit/9fffc523b59ca5845daa8ef5523ff78c78dcc8cc))
+* Update UV version ([16d45a6](https://github.com/dto-btn/canchat-labs/commit/16d45a65cb22775c23c1fc71f4bbbd36d02c8e72))
+
+
+### Maintenance
+
+* **deps:** update code quality ([#99](https://github.com/dto-btn/canchat-labs/issues/99)) ([7ab060e](https://github.com/dto-btn/canchat-labs/commit/7ab060ebc11e4f95c4300605a7b06a16243b415c))
+* **deps:** update rust to v1.100.0 ([#81](https://github.com/dto-btn/canchat-labs/issues/81)) ([caf554b](https://github.com/dto-btn/canchat-labs/commit/caf554b7fc99645c0c038a0d5b76e9aa15779c88))
+
 ## [0.1.6](https://github.com/dto-btn/canchat-labs/compare/v0.1.5...v0.1.6) (2026-12-02)
 
 
