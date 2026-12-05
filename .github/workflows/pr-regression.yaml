@@ -58,12 +58,15 @@ jobs:
       - name: Install locked backend dependencies
         run: >-
           uv sync --project .
-          --locked --no-dev --no-install-project --extra cpu
+          --locked --no-dev --no-install-project
+          --extra cpu --extra full
 
       - name: Install regression test dependencies
         run: |
-          uv export --project . --locked --no-dev --extra cpu \
-            --no-hashes --no-emit-project --output-file "$RUNNER_TEMP/backend-constraints.txt"
+          uv export --project . --locked --no-dev \
+            --extra cpu --extra full \
+            --no-hashes --no-emit-project \
+            --output-file "$RUNNER_TEMP/backend-constraints.txt"
 
           uv pip install --python .venv/bin/python \
             --constraint "$RUNNER_TEMP/backend-constraints.txt" \
