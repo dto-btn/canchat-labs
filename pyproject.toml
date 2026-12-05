@@ -136,7 +136,7 @@ full-no-chroma = [
 slim = [
     "numpy==2.5.5",
     "typer==0.29.2",
-    "python-dateutil==2.9.0.post0",
+    "python-dateutil==4.0.0",
 ]
 
 cpu = [
