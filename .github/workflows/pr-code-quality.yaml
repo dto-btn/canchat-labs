@@ -260,7 +260,7 @@ jobs:
 
       - name: Upload Bearer SARIF
         if: ${{ !cancelled() && steps.bearer.outcome == 'success' }}
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: ${{ runner.temp }}/bearer.sarif
           category: bearer
@@ -476,7 +476,7 @@ jobs:
 
       - name: Upload Trivy SARIF
         if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
           category: trivy
@@ -515,7 +515,7 @@ jobs:
       - name: Install uv
         id: uv
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version-file: pyproject.toml
 
@@ -557,7 +557,7 @@ jobs:
 
       - name: Upload Bandit SARIF
         if: ${{ !cancelled() && steps.bandit.outcome == 'success' }}
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: ${{ runner.temp }}/bandit.sarif
           category: bandit
