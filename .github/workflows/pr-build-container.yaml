@@ -39,8 +39,13 @@ jobs:
         include:
           - variant: cpu
             target: dev
-            dockerfile: containers/cpu/Dockerfile.dev
-            stage: ""
+            dockerfile: containers/cpu/Dockerfile
+            stage: "development"
+
+          - variant: cpu
+            target: prod
+            dockerfile: containers/cpu/Dockerfile
+            stage: "production"
 
           - variant: slim
             target: dev
