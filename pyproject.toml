@@ -96,9 +96,9 @@ full-no-chroma = [
     "anthropic==0.125.0",
     "weaviate-client==4.20.3",
     "opensearch-py==3.2.0",
-    "transformers==5.22.2",
+    "transformers==5.23.0",
     "sentence-transformers==5.7.0",
-    "accelerate==1.15.0",
+    "accelerate==1.16.0",
     "pyarrow==26.0.1",
     "einops==0.8.2",
     "pypdf==7.1.0",
@@ -115,7 +115,7 @@ full-no-chroma = [
     "soundfile==0.13.1",
     "opencv-python-headless==5.1.0.95",
     "rapidocr==3.10.0",
-    "onnxruntime==1.31.1",
+    "onnxruntime==1.32.0",
     "faster-whisper==1.2.1",
     "pydub==0.25.1",
     "ddgs==9.14.4",
@@ -134,7 +134,7 @@ full-no-chroma = [
 ]
 
 slim = [
-    "numpy==2.5.4",
+    "numpy==2.5.5",
     "typer==0.29.1",
     "python-dateutil==2.9.0.post0",
 ]
