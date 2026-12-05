@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.1.8](https://github.com/dto-btn/canchat-labs/compare/v0.1.7...v0.1.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update ai provider sdks ([#119](https://github.com/dto-btn/canchat-labs/issues/119)) ([c8397cb](https://github.com/dto-btn/canchat-labs/commit/c8397cb171b9726f3ae14fc7078282eb03ed9746))
+* **deps:** update authentication and cryptography ([#131](https://github.com/dto-btn/canchat-labs/issues/131)) ([1a1abdd](https://github.com/dto-btn/canchat-labs/commit/1a1abdd2535860c6bdbbe76ce778441fc5219018))
+* **deps:** update backend api ([#108](https://github.com/dto-btn/canchat-labs/issues/108)) ([fd23dc5](https://github.com/dto-btn/canchat-labs/commit/fd23dc51f6118678771094bb7442176031af6837))
+* **deps:** update cloud integrations ([#110](https://github.com/dto-btn/canchat-labs/issues/110)) ([0ddf869](https://github.com/dto-btn/canchat-labs/commit/0ddf869766b2bc0e7f7aa37a5d35723c50a74556))
+* **deps:** update dependency @huggingface/transformers to v4 ([#136](https://github.com/dto-btn/canchat-labs/issues/136)) ([d343a3e](https://github.com/dto-btn/canchat-labs/commit/d343a3e17c07f682205497844cf74d5b1c85b31b))
+* **deps:** update dependency @mediapipe/tasks-vision to v1 ([#137](https://github.com/dto-btn/canchat-labs/issues/137)) ([28311ab](https://github.com/dto-btn/canchat-labs/commit/28311ab33c23bfa0ce2e21a8407c54131995f061))
+* **deps:** update dependency aiodns to v4 ([#139](https://github.com/dto-btn/canchat-labs/issues/139)) ([3d7717f](https://github.com/dto-btn/canchat-labs/commit/3d7717fc262ed39e9b7d094a3bffc313c27d51b3))
+* **deps:** update dependency dompurify to v3.5.0 [security] ([#111](https://github.com/dto-btn/canchat-labs/issues/111)) ([a1cb091](https://github.com/dto-btn/canchat-labs/commit/a1cb09193b2c2f16eebb4eb679f517112b4c9e24))
+* **deps:** update dependency regex to v2026.11.19 ([#109](https://github.com/dto-btn/canchat-labs/issues/109)) ([7ca5763](https://github.com/dto-btn/canchat-labs/commit/7ca57638fb7e176dfc60f5b9c9a935205f33e9cb))
+* **deps:** update dependency typer to v0.29.2 ([#103](https://github.com/dto-btn/canchat-labs/issues/103)) ([f1be661](https://github.com/dto-btn/canchat-labs/commit/f1be6618b9475e3c62b4c0238cd788115295859a))
+* **deps:** update dependency uuid to v14 ([#129](https://github.com/dto-btn/canchat-labs/issues/129)) ([f741e1f](https://github.com/dto-btn/canchat-labs/commit/f741e1f4dac594ff0702318a006b38f006f9bf9e))
+* **deps:** update document processing ([#107](https://github.com/dto-btn/canchat-labs/issues/107)) ([51ef922](https://github.com/dto-btn/canchat-labs/commit/51ef92228f05aa907f63c5882f484eafb9644348))
+* **deps:** update machine learning ([#101](https://github.com/dto-btn/canchat-labs/issues/101)) ([545cdc6](https://github.com/dto-btn/canchat-labs/commit/545cdc608c6aebcc61e2048c3eb55bb5b712d22d))
+* **deps:** update observability ([#102](https://github.com/dto-btn/canchat-labs/issues/102)) ([d5ae4dd](https://github.com/dto-btn/canchat-labs/commit/d5ae4dd2e48958aba1b09970197799099d991e65))
+* **deps:** update vector databases and search ([#106](https://github.com/dto-btn/canchat-labs/issues/106)) ([c44a10e](https://github.com/dto-btn/canchat-labs/commit/c44a10e75f71b77e8a5828f50d6dcf7ba2cd7524))
+* **deps:** upgrade Vitest and eliminate vulnerable Tinypool ([#117](https://github.com/dto-btn/canchat-labs/issues/117)) ([4b340bd](https://github.com/dto-btn/canchat-labs/commit/4b340bda9d2f012aa9639115df9a38984b03c9da))
+
+
+### Maintenance
+
+* **deps:** update code quality ([#116](https://github.com/dto-btn/canchat-labs/issues/116)) ([99ad435](https://github.com/dto-btn/canchat-labs/commit/99ad435b861027ce2419a0bfa7d457e9c064d914))
+* **deps:** update dependency cypress to v16 ([#123](https://github.com/dto-btn/canchat-labs/issues/123)) ([30bfe19](https://github.com/dto-btn/canchat-labs/commit/30bfe1925877238a5f7d5c0fc7df74fb5082f862))
+* **deps:** update dependency eslint-config-prettier to v10 ([#124](https://github.com/dto-btn/canchat-labs/issues/124)) ([2fb108f](https://github.com/dto-btn/canchat-labs/commit/2fb108f3fde94d397c975dc5130dad51db176300))
+* **deps:** update dependency eslint-plugin-svelte to v3 ([#126](https://github.com/dto-btn/canchat-labs/issues/126)) ([12817cd](https://github.com/dto-btn/canchat-labs/commit/12817cd75030d9ed1abd7c3c6199685ed791d582))
+* **deps:** update dependency prettier-plugin-svelte to v4 ([#127](https://github.com/dto-btn/canchat-labs/issues/127)) ([3ba0689](https://github.com/dto-btn/canchat-labs/commit/3ba0689586faeff94d8d079e6e432a00b00eb4cc))
+* **deps:** update github actions ([#132](https://github.com/dto-btn/canchat-labs/issues/132)) ([a8b79b6](https://github.com/dto-btn/canchat-labs/commit/a8b79b6d4a557851f311e1f134d9f9d012b3e0c5))
+
 ## [0.1.7](https://github.com/dto-btn/canchat-labs/compare/v0.1.6...v0.1.7) (2026-12-05)
 
 
