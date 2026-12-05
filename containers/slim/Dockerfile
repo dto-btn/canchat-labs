@@ -199,7 +199,7 @@ RUN mkdir -p /app/backend/data
 # Python runtime
 # ------------------------------------------------------------------
 
-FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS production-runtime
+FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS runtime-base
 
 ARG BUILD_HASH
 
@@ -270,7 +270,7 @@ CMD ["startup.py"]
 # Development image
 # ------------------------------------------------------------------
 
-FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS development
+FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS debug
 
 ARG BUILD_HASH
 
@@ -295,8 +295,8 @@ COPY --from=uv /uv /usr/local/bin/uv
 
 # Reuse the production application and dependencies
 
-COPY --chown=nonroot:nonroot --from=production-runtime /opt/venv /opt/venv
-COPY --chown=nonroot:nonroot --from=production-runtime /app /app
+COPY --chown=nonroot:nonroot --from=runtime-base /opt/venv /opt/venv
+COPY --chown=nonroot:nonroot --from=runtime-base /app /app
 
 # Include dependency management files for developers
 
@@ -343,8 +343,6 @@ ENTRYPOINT ["/opt/venv/bin/python"]
 
 CMD ["startup.py"]
 
-# ------------------------------------------------------------------
-# Production image (default target)
-# ------------------------------------------------------------------
+# Standard runtime image (default target)
 
-FROM production-runtime AS production
+FROM runtime-base AS runtime

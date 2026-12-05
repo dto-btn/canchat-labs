@@ -38,24 +38,24 @@ jobs:
       matrix:
         include:
           - variant: cpu
-            target: dev
+            target: debug
             dockerfile: containers/cpu/Dockerfile
-            stage: "development"
+            stage: debug
 
           - variant: cpu
-            target: prod
+            target: runtime
             dockerfile: containers/cpu/Dockerfile
-            stage: "production"
+            stage: runtime
 
           - variant: slim
-            target: dev
+            target: debug
             dockerfile: containers/slim/Dockerfile
-            stage: development
+            stage: debug
 
           - variant: slim
-            target: prod
+            target: runtime
             dockerfile: containers/slim/Dockerfile
-            stage: production
+            stage: runtime
 
     env:
       IMAGE: canchat-labs:${{ matrix.variant }}-${{ matrix.target }}-${{ github.sha }}
