@@ -30,14 +30,14 @@ COPY package.json package-lock.json .npmrc ./
 
 RUN npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
 
-RUN npm ci --force
+RUN npm ci
 
 COPY openwebui/ ./
 
 ENV APP_BUILD_HASH=${BUILD_HASH} \
     APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 
-RUN USE_SLIM=true npm run build -- --sourcemap false
+RUN USE_SLIM=true npm run build -- --sourcemap false --minify false
 
 # ------------------------------------------------------------------
 # Dependency management

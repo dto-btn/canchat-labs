@@ -36,7 +36,7 @@ COPY package.json package-lock.json .npmrc ./
 # Install npm version defined in package.json
 RUN npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
 
-RUN npm ci --force
+RUN npm ci
 
 # Copy application source
 
