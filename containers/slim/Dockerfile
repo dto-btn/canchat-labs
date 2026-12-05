@@ -119,8 +119,10 @@ ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
 
 COPY package.json package-lock.json .npmrc ./
 
-RUN npm install -g "npm@$(node -p "require('./package.json').engines.npm")" && \
-    npm ci
+RUN npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
+
+# hadolint ignore=DL3059
+RUN npm --version && npm ci
 
 COPY openwebui/ ./
 
