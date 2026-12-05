@@ -358,16 +358,16 @@ wheels = [
 
 [[package]]
 name = "azure-search-documents"
-version = "12.0.0"
+version = "12.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "azure-core" },
     { name = "isodate" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/59/dc/bb4db263381aa5b29414e280a8535a343d877a3831a501ef39332174c85c/azure_search_documents-12.0.0.tar.gz", hash = "sha256:8e6d73ec0ed1623083435b757e34324db65d72d4e09cca061a59fc7e90c8ddbc", size = 386222, upload-time = "2026-05-01T20:28:22.269Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/06/97a6190e93c9b9b4569f891785420c9c6ca52fa3d55d8c358b80c566bd1d/azure_search_documents-12.1.0.tar.gz", hash = "sha256:ba4694c321cd9318ed02dea9078d4fa2f582ae93a33e800c7d7b8f99cb95ac6e", size = 632400, upload-time = "2026-11-11T00:03:18.841Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/b1/4869a064dbb79fb4ecac684de51a8f8f7a93a315f3f9cc4bf8a65cc413cd/azure_search_documents-12.0.0-py3-none-any.whl", hash = "sha256:d88114e4179cd753845711042380a4571e7faa8619addf5e017928ebe37fc0d1", size = 352117, upload-time = "2026-05-01T20:28:23.989Z" },
+    { url = "https://files.pythonhosted.org/packages/50/cc/73f4b7fe9221d863dc7bacb26ed359966a6cbfef83669e2a700fa4d5dac9/azure_search_documents-12.1.0-py3-none-any.whl", hash = "sha256:28b6e56f70822771bc782c4b85ffa9799b1c6e25285a3b965cbd652b29134cfb", size = 485087, upload-time = "2026-11-11T00:03:21.156Z" },
 ]
 
 [[package]]
@@ -991,7 +991,7 @@ requires-dist = [
     { name = "av", marker = "extra == 'full-no-chroma'", specifier = "==14.0.1" },
     { name = "azure-ai-documentintelligence", specifier = "==1.0.2" },
     { name = "azure-identity", specifier = "==1.27.0" },
-    { name = "azure-search-documents", specifier = "==12.0.0" },
+    { name = "azure-search-documents", specifier = "==12.1.0" },
     { name = "azure-storage-blob", marker = "extra == 'full-no-chroma'", specifier = "==12.31.1" },
     { name = "bcrypt", specifier = "==5.0.0" },
     { name = "beautifulsoup4", specifier = "==4.15.0" },
@@ -1008,10 +1008,10 @@ requires-dist = [
     { name = "chromadb", marker = "extra == 'full'", specifier = "==1.5.9" },
     { name = "colbert-ai", marker = "extra == 'full-no-chroma'", specifier = "==0.2.22" },
     { name = "cryptography", specifier = "==50.0.2" },
-    { name = "ddgs", marker = "extra == 'full-no-chroma'", specifier = "==9.14.4" },
+    { name = "ddgs", marker = "extra == 'full-no-chroma'", specifier = "==9.16.1" },
     { name = "docx2txt", marker = "extra == 'full-no-chroma'", specifier = "==0.9" },
     { name = "einops", marker = "extra == 'full-no-chroma'", specifier = "==0.8.2" },
-    { name = "elasticsearch", marker = "extra == 'full-no-chroma'", specifier = "==9.4.1" },
+    { name = "elasticsearch", marker = "extra == 'full-no-chroma'", specifier = "==9.5.1" },
     { name = "fake-useragent", specifier = "==2.2.0" },
     { name = "fastapi", specifier = "==0.165.0" },
     { name = "faster-whisper", marker = "extra == 'full-no-chroma'", specifier = "==1.2.1" },
@@ -1055,7 +1055,7 @@ requires-dist = [
     { name = "oracledb", marker = "extra == 'full-no-chroma'", specifier = "==3.4.2" },
     { name = "orjson", specifier = "==3.13.0" },
     { name = "pandas", marker = "extra == 'full-no-chroma'", specifier = "==3.1.1" },
-    { name = "pgvector", specifier = "==0.4.2" },
+    { name = "pgvector", specifier = "==0.5.1" },
     { name = "pillow", specifier = "==13.0.0" },
     { name = "pinecone", marker = "extra == 'full-no-chroma'", specifier = "==10.3.0" },
     { name = "playwright", marker = "extra == 'full-no-chroma'", specifier = "==1.60.0" },
@@ -1068,7 +1068,7 @@ requires-dist = [
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pydub", marker = "extra == 'full-no-chroma'", specifier = "==0.25.1" },
     { name = "pyjwt", extras = ["crypto"], specifier = "==2.15.1" },
-    { name = "pymilvus", marker = "extra == 'full-no-chroma'", specifier = "==2.6.14" },
+    { name = "pymilvus", marker = "extra == 'full-no-chroma'", specifier = "==2.6.18" },
     { name = "pymysql", marker = "extra == 'full-no-chroma'", specifier = "==1.2.4" },
     { name = "pyotp", specifier = "==2.12.0" },
     { name = "pypandoc-binary", marker = "extra == 'full-no-chroma'", specifier = "==1.17" },
@@ -1109,7 +1109,7 @@ requires-dist = [
     { name = "unstructured", marker = "extra == 'unstructured'", specifier = "==0.27.37" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
     { name = "validators", specifier = "==0.36.0" },
-    { name = "weaviate-client", marker = "extra == 'full-no-chroma'", specifier = "==4.20.3" },
+    { name = "weaviate-client", marker = "extra == 'full-no-chroma'", specifier = "==4.24.1" },
     { name = "xlrd", marker = "extra == 'full-no-chroma'", specifier = "==2.0.2" },
     { name = "youtube-transcript-api", specifier = "==1.2.4" },
 ]
@@ -1423,18 +1423,16 @@ wheels = [
 
 [[package]]
 name = "ddgs"
-version = "9.14.4"
+version = "9.16.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
-    { name = "fake-useragent", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
-    { name = "httpx", extra = ["brotli", "http2", "socks"], marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "lxml", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "primp", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/77/24/9d29eeb7dd4852c27c3673adcaf30c4dc55ced76b303c1fbb792ce7cae52/ddgs-9.14.4.tar.gz", hash = "sha256:f7b118a2b709a9e9c04a1dca6e96b98c25d4dfaca1a4b0a244d74454fcca48ef", size = 59742, upload-time = "2026-05-15T06:53:45.946Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ec/c4/165b9b1581813063847349421c014a8ccc346222a58b3233ba168bf257c1/ddgs-9.16.1.tar.gz", hash = "sha256:0cde5682e5801b838915bcb1d12ade8f2e1ec11763b88d0035a1faa0662b517a", size = 38033, upload-time = "2026-10-23T21:16:42.709Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/5f/32de4d99220eb559b7b1cd1c529a1856efa8097f7a3e10b6c207aa95e36c/ddgs-9.14.4-py3-none-any.whl", hash = "sha256:acb084c34bf1110c974caf7e5e5a2c1973beb4bd9e170bfd191fe5ed2d2b2d6c", size = 70638, upload-time = "2026-05-15T06:53:44.761Z" },
+    { url = "https://files.pythonhosted.org/packages/60/5f/9388344fe821102459a73d2d49ab5e6769b3bab3f17ecf79fb1f736cf1d6/ddgs-9.16.1-py3-none-any.whl", hash = "sha256:9ac0b3c19d865a9bfbf7bc7cc8090bd43d1e7adfb083a017bbece360a22e21b6", size = 47695, upload-time = "2026-10-23T21:16:41.413Z" },
 ]
 
 [[package]]
@@ -1444,18 +1442,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520, upload-time = "2021-03-08T10:59:26.269Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604, upload-time = "2021-03-08T10:59:24.45Z" },
-]
-
-[[package]]
-name = "deprecation"
-version = "2.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "packaging", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/5a/d3/8ae2869247df154b64c1884d7346d412fed0c49df84db635aab2d1c40e62/deprecation-2.1.0.tar.gz", hash = "sha256:72b3bde64e5d778694b0cf68178aed03d15e15477116add3fb773e581f9518ff", size = 173788, upload-time = "2020-04-20T14:23:38.738Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl", hash = "sha256:a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a", size = 11178, upload-time = "2020-04-20T14:23:36.581Z" },
 ]
 
 [[package]]
@@ -1528,7 +1514,7 @@ wheels = [
 
 [[package]]
 name = "elasticsearch"
-version = "9.4.1"
+version = "9.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
@@ -1537,9 +1523,9 @@ dependencies = [
     { name = "sniffio", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "typing-extensions", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e0/4b/9b753f0a8f56ae508dced2f7ac87bef7a27ce8f890e349e16812e9f7f4fa/elasticsearch-9.4.1.tar.gz", hash = "sha256:1d78fdfba97a903ec35a5eb5808a74e33392b7c620bd5f742d465a3a26c27d75", size = 908138, upload-time = "2026-05-26T16:28:40.132Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/b7/87bce7be89c822a63608e3c946a80d99fce1066ce9e9691bcb6b8ef57631/elasticsearch-9.5.1.tar.gz", hash = "sha256:98210cd96c256dd9936f58e1c762aba94da7db7d38d058bb0fbaf7e4b9567146", size = 930439, upload-time = "2026-09-09T20:17:03.842Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/8e/2c93805e93e724a90156004a9212572ec86473974deede4605a33b8b169a/elasticsearch-9.4.1-py3-none-any.whl", hash = "sha256:71ab71c3d1b20fd88c2922fb82c3277cce7ea03c160686e7b9368b265c2b4cac", size = 993647, upload-time = "2026-05-26T16:28:36.556Z" },
+    { url = "https://files.pythonhosted.org/packages/78/6e/047d517a64249abd0a1b5b8c9f8244e3bf48c6916d5a68e9c76c52fc266d/elasticsearch-9.5.1-py3-none-any.whl", hash = "sha256:a980d8888ae70c03f0a1db6b2c5e3e39bf4e235abea737f522d2fd1d2d20bb99", size = 1018374, upload-time = "2026-09-09T20:17:00.18Z" },
 ]
 
 [[package]]
@@ -3549,14 +3535,11 @@ wheels = [
 
 [[package]]
 name = "pgvector"
-version = "0.4.2"
+version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/25/6c/6d8b4b03b958c02fa8687ec6063c49d952a189f8c91ebbe51e877dfab8f7/pgvector-0.4.2.tar.gz", hash = "sha256:322cac0c1dc5d41c9ecf782bd9991b7966685dee3a00bc873631391ed949513a", size = 31354, upload-time = "2025-12-05T01:07:17.87Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f8/23/96aa38899fbf8e103766db608d6e42acac269a96e08f3003fe9da3396fed/pgvector-0.5.1.tar.gz", hash = "sha256:94998a54b801b1075d623b8fa677fcb8210a7977b88f8e2203ab115c155af2e4", size = 35714, upload-time = "2026-10-09T01:50:22.779Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5a/26/6cee8a1ce8c43625ec561aff19df07f9776b7525d9002c86bceb3e0ac970/pgvector-0.4.2-py3-none-any.whl", hash = "sha256:549d45f7a18593783d5eec609ea1684a724ba8405c4cb182a0b2b08aeff04e08", size = 27441, upload-time = "2025-12-05T01:07:16.536Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/8d/a9c2a531da0ebb54b4a7174450e8534a39db112a141ae3a437de28420111/pgvector-0.5.1-py3-none-any.whl", hash = "sha256:ec5bcd5ffaefe6ecb2dcc9564ca921d284564b969183bc837a144604773af8ea", size = 31056, upload-time = "2026-10-09T01:50:21.614Z" },
 ]
 
 [[package]]
@@ -4064,7 +4047,7 @@ crypto = [
 
 [[package]]
 name = "pymilvus"
-version = "2.6.14"
+version = "2.6.18"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cachetools", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
@@ -4074,11 +4057,10 @@ dependencies = [
     { name = "protobuf", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "python-dotenv", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "requests", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
-    { name = "setuptools", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/59/8c/ad0277685b6f7bc63a626ab77973e31f38e77e0d8a2af99733cf6b6cf138/pymilvus-2.6.14.tar.gz", hash = "sha256:078fb16731569b2fd8b82436e295f70ee2a682c8892ed0e9c919c9cbc9d0dfbd", size = 1604893, upload-time = "2026-05-15T14:11:47.052Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/46/9930c94515ee2e926ccc845e332586b23d053913dd72cd7486bb34c1517b/pymilvus-2.6.18.tar.gz", hash = "sha256:2db3fb297551a98db5d8620d7c47f6670e45168a691c31288020cf7ef8d8db83", size = 320908, upload-time = "2026-11-06T08:23:41.477Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/df/0e/2807bf330edb41537caabf483fa4128e429b8fa5bcfa9bf67effcafa722e/pymilvus-2.6.14-py3-none-any.whl", hash = "sha256:01694978c2bbbf4bcc5ef29dc788e480245154a38eae32da7184959ea4b501fb", size = 340221, upload-time = "2026-05-15T14:11:45.052Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/19/fdb31fa112d984238175d195919ece736db05e3d2158dd52f2ed50952405/pymilvus-2.6.18-py3-none-any.whl", hash = "sha256:a95a628c7ed94f406b7125a716479aca695b83a2e042cc94388fb8573795a0f3", size = 357187, upload-time = "2026-11-06T08:23:40.098Z" },
 ]
 
 [[package]]
@@ -5802,20 +5784,20 @@ wheels = [
 
 [[package]]
 name = "weaviate-client"
-version = "4.20.3"
+version = "4.24.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "authlib", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
-    { name = "deprecation", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
-    { name = "grpcio", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
+    { name = "certifi", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
+    { name = "grpcio", marker = "(sys_platform != 'emscripten' and extra != 'extra-12-canchat-labs-slim') or (extra == 'extra-12-canchat-labs-all' and extra == 'extra-12-canchat-labs-cuda') or (extra == 'extra-12-canchat-labs-all' and extra == 'extra-12-canchat-labs-slim') or (extra == 'extra-12-canchat-labs-cpu' and extra == 'extra-12-canchat-labs-cuda') or (extra == 'extra-12-canchat-labs-cpu' and extra == 'extra-12-canchat-labs-slim') or (extra == 'extra-12-canchat-labs-cuda' and extra == 'extra-12-canchat-labs-slim') or (extra == 'extra-12-canchat-labs-full' and extra == 'extra-12-canchat-labs-slim') or (extra == 'extra-12-canchat-labs-full-no-chroma' and extra == 'extra-12-canchat-labs-slim')" },
     { name = "httpx", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
+    { name = "packaging", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "protobuf", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "pydantic", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
     { name = "validators", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/17/86/42a588b0acb490988804d6ab732368b96eaae692b25c518b763aeee9462b/weaviate_client-4.20.3.tar.gz", hash = "sha256:0d9eaff8ec556af1b0c10a245ed08e07c8656ce7f224c65b1e76c0e6635191f3", size = 809078, upload-time = "2026-03-05T09:22:41.176Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/f6/25ada0555a368286278d4ce7cedfd83896e5353a8cf582612d302659a328/weaviate_client-4.20.3-py3-none-any.whl", hash = "sha256:5998701ef9c7f025c8d034bf5f3048db47d55ad304bb073d5fdce0bd4198bc1b", size = 619412, upload-time = "2026-03-05T09:22:39.847Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/20/eef7a37733c8616179cf8eaa2137c9e4e9e7cbd54d329e9185ab445f2ed4/weaviate_client-4.24.1-py3-none-any.whl", hash = "sha256:787df83277dd6afaf852770d07deb97eec603e900c670777e173a0474e1f4f40", size = 670126, upload-time = "2026-10-26T09:27:27.293Z" },
 ]
 
 [[package]]
