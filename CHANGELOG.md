@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/dto-btn/canchat-labs/compare/v0.1.8...v0.1.9) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** update dependency starlette-compress to v3 ([#177](https://github.com/dto-btn/canchat-labs/issues/177)) ([1ddb4af](https://github.com/dto-btn/canchat-labs/commit/1ddb4af014eca2fa8316966aaef98f1146357ba5))
+
 ## [0.1.8](https://github.com/dto-btn/canchat-labs/compare/v0.1.7...v0.1.8) (2026-12-07)
 
 
