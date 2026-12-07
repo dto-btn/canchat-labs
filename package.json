@@ -157,7 +157,7 @@
     "socket.io-client": "4.8.4",
     "sortablejs": "1.15.7",
     "sql.js": "1.17.0",
-    "svelte-sonner": "0.3.28",
+    "svelte-sonner": "1.2.3",
     "three": "0.187.0",
     "tippy.js": "6.3.7",
     "turndown": "7.2.5",
