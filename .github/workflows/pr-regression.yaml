@@ -91,6 +91,7 @@ jobs:
           # Canchat Labs uses the root pyproject.toml and uv.lock as its
           # authoritative dependency manifests. Legacy requirements
           # files are no longer maintained or used for builds.
+          # PyAV's original FIPS issue was resolved upstream in v16.1.0.
           ../.venv/bin/python -m pytest unit -q \
             --ignore=unit/config/test_dependency_manifests.py \
             --deselect=unit/deps/test_av.py::test_version_is_pinned_major \
