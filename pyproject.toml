@@ -122,7 +122,7 @@ full-no-chroma = [
     "azure-storage-blob==12.31.1",
     "google-cloud-storage==3.17.1",
     "PyMySQL==1.2.4",
-    "pymilvus==2.6.18",
+    "pymilvus==3.0.3",
     "qdrant-client==1.20.0",
     "playwright==1.60.0", # Caution: version must match docker-compose.playwright.yaml - Update the docker-compose.yaml if necessary
     "elasticsearch==9.5.1",
