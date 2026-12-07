@@ -36,7 +36,7 @@ dependencies = [
     "psycopg[binary]==3.3.9",
     "alembic==1.20.1",
     "pycrdt==0.14.13",
-    "redis==8.1.0",
+    "redis==8.2.0",
     "hiredis==3.5.0",
     "pytz==2026.6",
     "loguru==0.8.0",
