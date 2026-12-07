@@ -14,8 +14,8 @@ echo "=== Installing Node.js ==="
 NODE_VERSION=$(jq -er '.engines.node' package.json)
 
 if [[ ! "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "ERROR: Node.js must be pinned to an exact version in package.json"
-    exit 1
+	echo "ERROR: Node.js must be pinned to an exact version in package.json"
+	exit 1
 fi
 
 echo "Required Node.js version: $NODE_VERSION"
@@ -39,8 +39,8 @@ echo "=== Installing npm ==="
 NPM_VERSION=$(jq -er '.engines.npm' package.json)
 
 if [[ ! "$NPM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "ERROR: npm must be pinned to an exact version in package.json"
-    exit 1
+	echo "ERROR: npm must be pinned to an exact version in package.json"
+	exit 1
 fi
 
 echo "Required npm version: $NPM_VERSION"
@@ -67,14 +67,14 @@ UV_VERSION=$(awk -F '"' '
 ' pyproject.toml)
 
 if [[ -z "$UV_VERSION" ]]; then
-    echo "ERROR: Unable to determine uv version from pyproject.toml"
-    exit 1
+	echo "ERROR: Unable to determine uv version from pyproject.toml"
+	exit 1
 fi
 
 echo "Required uv version: $UV_VERSION"
 
-curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
-    | UV_UNMANAGED_INSTALL="$HOME/.local/bin" sh
+curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" |
+	UV_UNMANAGED_INSTALL="$HOME/.local/bin" sh
 
 export PATH="$HOME/.local/bin:$PATH"
 
