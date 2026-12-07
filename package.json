@@ -151,7 +151,7 @@
     "prosemirror-schema-list": "1.6.1",
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
-    "prosemirror-view": "1.43.0",
+    "prosemirror-view": "1.43.1",
     "pyodide": "314.0.8",
     "shiki": "4.6.0",
     "socket.io-client": "4.8.4",
