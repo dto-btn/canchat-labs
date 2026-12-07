@@ -76,13 +76,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          NODE_VERSION=$(cat .nvmrc)
+          NODE_VERSION=$(jq -er '.engines.node' package.json)
+          NPM_VERSION=$(jq -er '.engines.npm' package.json)
+
           PYTHON_VERSION=$(sed -nE 's/^requires-python = ">=([0-9]+\.[0-9]+),<[^"]+"$/\1/p' pyproject.toml)
           UV_VERSION=$(sed -nE 's/^required-version = "==([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml)
 
           RUST_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
 
-          test -n "$NODE_VERSION"
+          # Ensure Node.js and npm are pinned to exact versions
+          [[ "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$NPM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
           test -n "$PYTHON_VERSION"
           test -n "$UV_VERSION"
           test -n "$RUST_VERSION"
@@ -95,6 +100,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "Node:   $NODE_VERSION"
+          echo "npm:    $NPM_VERSION"
           echo "Python: $PYTHON_VERSION"
           echo "uv:     $UV_VERSION"
           echo "Rust:   $RUST_VERSION"
