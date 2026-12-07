@@ -1095,7 +1095,7 @@ requires-dist = [
     { name = "sentencepiece", marker = "extra == 'full-no-chroma'", specifier = "==0.2.3" },
     { name = "soundfile", marker = "extra == 'full-no-chroma'", specifier = "==0.14.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.1.9" },
-    { name = "starlette-compress", specifier = "==2.0.0" },
+    { name = "starlette-compress", specifier = "==3.0.1" },
     { name = "starsessions", extras = ["redis"], specifier = "==2.2.1" },
     { name = "tiktoken", specifier = "==0.14.0" },
     { name = "torch", marker = "(sys_platform == 'linux' and extra == 'cuda') or (sys_platform == 'win32' and extra == 'cuda')", specifier = "<=2.13.0", index = "https://download.pytorch.org/whl/cu128", conflict = { package = "canchat-labs", extra = "cuda" } },
@@ -5003,16 +5003,16 @@ wheels = [
 
 [[package]]
 name = "starlette-compress"
-version = "2.0.0"
+version = "3.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "brotli" },
     { name = "starlette" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/13/33/387f5e5f59899e7031755fdc8a415966a68176580c61650f03a05b634685/starlette_compress-2.0.0.tar.gz", hash = "sha256:1381d5a0e963a845ab6427e8444e62330eda6e7561f1804c6c8c8081564623e6", size = 26190, upload-time = "2026-10-27T05:20:02.572Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/52/16/0305e358d841d0254469276830f0b6e6ba3c430d293fdfb97c2c359c0aa8/starlette_compress-3.0.1.tar.gz", hash = "sha256:8f4f7862b4a4392b99c414835f1dd68dccab7557b9fa68639dee18c7154582ae", size = 28413, upload-time = "2026-12-05T11:33:22.866Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/af/83/060f07243f1ec3a1061aeab577870e9e42abe94c5269945a7915749bc170/starlette_compress-2.0.0-py3-none-any.whl", hash = "sha256:7fcea21754ced44e4487870dcf7993348be6c4d697716fb7984ff5627827f529", size = 15537, upload-time = "2026-10-27T05:20:01.263Z" },
+    { url = "https://files.pythonhosted.org/packages/85/fa/4452de0b3e37d1b632a067c8ad779f89d10f78e3d146bf09b0f00e82062d/starlette_compress-3.0.1-py3-none-any.whl", hash = "sha256:07b345b5846032f6557462c37e0aa92f9ce8ef8cd6f8fc218af30590e0b2b6be", size = 17876, upload-time = "2026-12-05T11:33:21.55Z" },
 ]
 
 [[package]]
