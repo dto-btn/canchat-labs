@@ -55,9 +55,10 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Set up npm
-        run: | # zizmor: ignore[adhoc-packages] Bootstrap pinned npm from package.json
+        run:
+          | # zizmor: ignore[adhoc-packages] Bootstrap pinned npm from package.json
           npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
-          
+
       - name: Install dependencies
         run: npm ci
 

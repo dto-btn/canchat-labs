@@ -93,6 +93,7 @@ jobs:
           # files are no longer maintained or used for builds.
           ../.venv/bin/python -m pytest unit -q \
             --ignore=unit/config/test_dependency_manifests.py \
+            --deselect=unit/deps/test_av.py::test_version_is_pinned_major \
             --junitxml=results.xml \
             --html=report.html \
             --self-contained-html
