@@ -42,12 +42,19 @@
   ],
   "packageRules": [
     {
+      "description": "Prevent automatic Node.js and npm major upgrades",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["engines"],
+      "matchPackageNames": ["node", "npm"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Pin npm package manager version",
       "matchManagers": ["npm"],
       "matchDepTypes": ["engines"],
       "matchPackageNames": ["npm"],
-      "rangeStrategy": "pin",
-      "allowedVersions": "11.x"
+      "rangeStrategy": "pin"
     },
     {
       "description": "Use public Git tags for Aqua Security dependencies",
