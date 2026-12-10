@@ -1112,7 +1112,7 @@ requires-dist = [
     { name = "unstructured", marker = "extra == 'unstructured'", specifier = "==0.27.37" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
     { name = "validators", specifier = "==0.36.0" },
-    { name = "weaviate-client", marker = "extra == 'full-no-chroma'", specifier = "==4.24.1" },
+    { name = "weaviate-client", marker = "extra == 'full-no-chroma'", specifier = "==4.25.0" },
     { name = "xlrd", marker = "extra == 'full-no-chroma'", specifier = "==2.0.2" },
     { name = "youtube-transcript-api", specifier = "==1.2.5" },
 ]
@@ -5790,7 +5790,7 @@ wheels = [
 
 [[package]]
 name = "weaviate-client"
-version = "4.24.1"
+version = "4.25.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "authlib", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
@@ -5803,7 +5803,7 @@ dependencies = [
     { name = "validators", marker = "extra == 'extra-12-canchat-labs-all' or extra == 'extra-12-canchat-labs-cpu' or extra == 'extra-12-canchat-labs-cuda' or extra == 'extra-12-canchat-labs-full' or extra == 'extra-12-canchat-labs-full-no-chroma' or extra != 'extra-12-canchat-labs-slim'" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/20/eef7a37733c8616179cf8eaa2137c9e4e9e7cbd54d329e9185ab445f2ed4/weaviate_client-4.24.1-py3-none-any.whl", hash = "sha256:787df83277dd6afaf852770d07deb97eec603e900c670777e173a0474e1f4f40", size = 670126, upload-time = "2026-10-26T09:27:27.293Z" },
+    { url = "https://files.pythonhosted.org/packages/65/34/ac1e91cc7d4a24724337592edb492c391968ca17c87ed47472ce30d55c1c/weaviate_client-4.25.0-py3-none-any.whl", hash = "sha256:dfc0c4bba5500dab46538811c12f600179eb67b8729707b7d4b3f20f4e98dac9", size = 715964, upload-time = "2026-11-26T11:47:37.791Z" },
 ]
 
 [[package]]
