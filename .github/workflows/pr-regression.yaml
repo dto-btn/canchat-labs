@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: open-webui/tests
-          ref: afcc5e1220311fc00e02da33121f72996bfdc80e
+          ref: a5951a6b87c7661d1626ab898f59760015531ea4
           path: regression-tests
           persist-credentials: false
 
