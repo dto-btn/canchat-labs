@@ -11,7 +11,7 @@ dependencies = [
     "python-socketio==5.18.1",
     "orjson==3.13.0",
     "cryptography==50.0.2",
-    "pyotp==2.12.1",
+    "pyotp==2.12.2",
     "qrcode==8.2",
     "bcrypt==5.0.0",
     "argon2-cffi==25.1.0",
