@@ -79,6 +79,7 @@ dependencies = [
     "opentelemetry-instrumentation-httpx==0.66b2",
     "opentelemetry-instrumentation-aiohttp-client==0.66b2",
     "opentelemetry-instrumentation-system-metrics==0.66b2",
+    "asyncssh==2.24.1",
 ]
 requires-python = ">=3.12,<3.13"
 
