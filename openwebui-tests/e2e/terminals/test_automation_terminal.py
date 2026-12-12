@@ -31,6 +31,7 @@ from typing import Iterator
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from harness import automations
 from harness.coding_agent import FAST, connect_agent_terminal, model_id
 from harness.terminal_server import (
     TERMINAL_SERVERS_CONFIG,
@@ -44,6 +45,7 @@ from utils.automations_page import (
     automation_page,
     automation_row,
     close_terminal_menu,
+    dialog_name_box,
     expect_instructions,
     new_automation_button,
     open_terminal_menu,
@@ -96,10 +98,11 @@ def _connect(admin, server: FakeTerminalServer, *people) -> dict:
 
 
 def _stored(owner, automation_id: str) -> dict:
+    """What the automation does: its prompt, model and machine."""
     with owner.client() as client:
         read = client.get(f"/api/v1/automations/{automation_id}")
     assert read.status_code == 200, read.text
-    return read.json()["data"]
+    return automations.action_of(read.json())
 
 
 def _open_create_dialog(page: Page) -> Locator:
@@ -127,7 +130,7 @@ def _pick_model(page: Page, dialog: Locator, name: str, shown: str = "Select mod
 def _create(page: Page, dialog: Locator, prompt: str, title: str) -> str:
     """Fill the prompt and title, press Create and return the new automation's id."""
     dialog.get_by_role("textbox", name="Instructions").fill(prompt)
-    dialog.get_by_role("textbox", name="Automation title").fill(title)
+    dialog_name_box(dialog).fill(title)
     dialog.get_by_role("button", name="Create", exact=True).click()
     expect(page).to_have_url(re.compile(r"/automations/[0-9a-f-]+$"))
     expect_instructions(page, prompt)
@@ -182,9 +185,7 @@ def test_a_terminal_and_working_directory_picked_for_an_automation_are_saved_and
     page.get_by_role("menu").get_by_role("menuitem", name="Clone").click()
     cloning = page.get_by_role("dialog")
     wait_until_loaded(cloning)
-    expect(cloning.get_by_role("textbox", name="Automation title")).to_have_value(
-        f"{title} (Clone)"
-    )
+    expect(dialog_name_box(cloning)).to_have_value(f"{title} (Clone)")
     expect(working_directory(open_terminal_menu(page, cloning, name))).to_have_value(DIRECTORY)
 
 
@@ -196,20 +197,19 @@ def test_picking_the_picked_terminal_again_takes_it_and_its_working_directory_of
     form = {
         "name": f"Watch {uuid.uuid4().hex[:6]}",
         "is_active": False,
-        "data": {
-            "prompt": f"count the nets {uuid.uuid4().hex[:6]}",
-            "model_id": MOCK_MODEL_ID,
-            "rrule": SCHEDULE,
-            "machine": {"server_id": connection["id"], "cwd": DIRECTORY},
-            "target": {"type": "chat"},
-        },
+        "data": automations.data(
+            f"count the nets {uuid.uuid4().hex[:6]}",
+            rrule=SCHEDULE,
+            machine={"server_id": connection["id"], "cwd": DIRECTORY},
+            target={"type": "chat"},
+        ),
     }
     with scheduler.client() as client:
         created = client.post("/api/v1/automations/create", json=form)
     assert created.status_code == 200, created.text
     automation_id = created.json()["id"]
     page = page_for(scheduler, path=f"/automations/{automation_id}")
-    expect_instructions(page, form["data"]["prompt"])
+    expect_instructions(page, automations.action_of(form)["prompt"])
 
     editing = automation_page(page)
     menu = open_terminal_menu(page, editing, name)

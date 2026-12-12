@@ -5,9 +5,10 @@ rebind a shortcut in Settings, which saves it under `keybindings` in their setti
 loads those on start, so a moved shortcut answers to its new chord and no longer to its old one.
 In Settings > Keyboard a chord is recorded by clicking the shortcut's keys and pressing the new
 ones, Reset Defaults brings every default chord back, and Enable Keyboard Shortcuts switched off
-leaves every chord inert, after a reload too. The Tabs section lists the workspace shortcuts
-(80ddf8e3b) with their default chords, and a rebound one (Toggle Split) answers to its new chord
-and no longer to Ctrl+Backslash.
+leaves every chord inert, after a reload too. The Global section lists the workspace shortcuts
+(80ddf8e3b, Git since 2d4a3f622, in a Tabs section of their own until dev 187d2ed3e) with their
+default chords, and a rebound one (Toggle Split)
+answers to its new chord and no longer to Ctrl+Backslash.
 
 Browser twin of frontend/shortcuts.test.ts, which drives `loadKeybindings` and
 `matchKeybinding` directly.
@@ -16,7 +17,8 @@ Discriminates: passes on the bbfa876af build; with `loadKeybindings` ignoring wh
 Ctrl+Shift+P opens nothing and the rebinding test goes red. In a frontend build of dev 30f3f6a8f
 whose recorder and Reset Defaults save nothing and whose app ignores the switch, the recorded,
 reset and switched off tests fail. In a frontend build of f659c0d12 listing Toggle Split under
-Global and with its handler removed, the Tabs list and rebound tests fail.
+Global and with its handler removed, the Tabs list and rebound tests fail; since 187d2ed3e the
+list test checks the workspace shortcuts and their chords in Global and passes on dev 149d7289d.
 """
 
 from __future__ import annotations
@@ -146,6 +148,7 @@ WORKSPACE_SHORTCUTS = {
     "Voice Note": "Ctrl+Alt+M",
     "Files": "Ctrl+Shift+E",
     "Desktop": "Ctrl+Alt+D",
+    "Git": "Ctrl+Shift+G",
     "New Chat Tab": "Ctrl+Alt+O",
     "Comments": "Ctrl+Shift+Y",
     "New File": "Ctrl+Alt+N",
@@ -158,17 +161,25 @@ WORKSPACE_SHORTCUTS = {
 }
 
 
-def test_the_keyboard_settings_list_the_workspace_shortcuts_under_tabs(page_for, make_user):
+def test_the_keyboard_settings_list_the_workspace_shortcuts_with_their_chords(page_for, make_user):
     page = page_for(make_user(), path="/?settings=shortcuts")
     tab = page.locator("#tab-shortcuts")
-    shortcuts = tab.get_by_role("list", name="Tabs", exact=True).get_by_role("listitem")
+    shortcuts = tab.get_by_role("list", name="Global", exact=True).get_by_role("listitem")
 
-    expect(shortcuts).to_have_count(len(WORKSPACE_SHORTCUTS))
+    # the section renders all its rows at once, so the first one shows the list has loaded
+    expect(shortcuts.first).to_be_visible()
     listed = {}
     for item in shortcuts.all():
         name = item.inner_text().split("\n")[0].strip()
-        listed[name] = item.get_by_title("Click to rebind").inner_text().strip()
-    assert listed == WORKSPACE_SHORTCUTS, f"the Tabs section lists {listed}"
+        chord = item.get_by_title("Click to rebind")
+        listed[name] = chord.inner_text().strip() if chord.count() else ""
+    missing = WORKSPACE_SHORTCUTS.keys() - listed.keys()
+    assert not missing, f"the Global section misses {sorted(missing)}: {listed}"
+    assert len(listed) == shortcuts.count(), f"the Global section lists a shortcut twice: {listed}"
+    shown = {name: listed[name] for name in WORKSPACE_SHORTCUTS}
+    assert shown == WORKSPACE_SHORTCUTS, (
+        f"the workspace shortcuts show other default chords: {shown}"
+    )
 
 
 def test_a_rebound_workspace_shortcut_answers_to_its_new_chord(page_for, make_user, admin):

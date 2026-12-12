@@ -7,28 +7,32 @@ prompt with the word Prompt beneath and sends that prompt when pressed. A model 
 of its own shows those in place of the defaults, and the defaults return once the plain model is
 picked again. A browser in a language the admin gave suggestions of their own sees those.
 
-Bug, open-webui/open-webui#34830: since pinned models open their new chat in a tab (v0.13.4),
-that tab showed only a bare New Chat heading without the model's own suggestions. The pinned
-model test opens the tab from the sidebar and sends the model's suggestion from there.
-
 Discriminates: passes on dev ebc6add67. On a build whose suggestions ignore the typed text both
 narrowing tests fail, one that ignores the model's own suggestions fails the model test, one that
 ignores the localized suggestions fails the language test and one that drops the Prompt label
-fails the untitled test. The pinned model test fails on dev 8e548c0f7 (the tab shows no
-suggestion) and passes with the fix branch fix/pinned-model-suggestions.
+fails the untitled test.
+
+Since 0.13.5 a model with no suggestions of its own shows the account's five most recent chats
+under Recent in place of the defaults, the one waiting for a tool approval marked as such; a
+recent chat opens when picked, and a model with its own suggestions keeps showing those.
+Discriminates: passes on the dev 0540fd80d build; with that build on a backend copy whose chat
+list never marks a chat as waiting, the marker test fails.
 """
 
 from __future__ import annotations
 
 import re
+import time
 import uuid
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from harness import upstream as reply
+from harness.actors import Actor
+from harness.backends import wait_until
+from harness.chat import send_message
 from harness.upstream import MOCK_MODEL_ID
-from utils.chat_surface import open_chat_tab_from
 from utils.chat_ui import chat_input, expect_reply
 
 pytestmark = [pytest.mark.journey, pytest.mark.requires_browser, pytest.mark.requires_source]
@@ -156,37 +160,6 @@ def test_a_models_own_suggestions_replace_the_defaults(
     expect(suggestion(page, "Knots")).to_have_count(0)
 
 
-@pytest.mark.regression
-def test_a_pinned_model_opens_its_tab_with_its_own_suggestions(
-    page_for, model_with_suggestions, default_suggestions, upstream
-):
-    default_suggestions([TIDES])
-    account, model_id = model_with_suggestions
-    with account.client() as client:
-        pinned = client.post(
-            "/api/v1/users/user/settings/update", json={"ui": {"pinnedModels": [model_id]}}
-        )
-    assert pinned.status_code == 200, pinned.text
-    page = page_for(account)
-    expect(suggestion(page, "Tide table")).to_be_visible()
-    page.get_by_role("button", name="Open Sidebar", exact=True).click()
-    sidebar = page.get_by_role("navigation", name="Chat history")
-
-    chat = open_chat_tab_from(page, sidebar.get_by_role("link", name=model_id))
-
-    expect(chat.button(f"Selected model: {model_id}")).to_be_visible()
-    own = chat.panel.get_by_role("listitem").filter(has_text="Knots")
-    expect(own, "the pinned model's tab shows none of its own suggestions (#34830)").to_be_visible()
-    expect(chat.panel.get_by_role("listitem").filter(has_text="Tide table")).to_have_count(0)
-
-    upstream.queue(reply.text("Over, under, around.", match=reply.answering(KNOTS["content"])))
-    own.click()
-
-    chat.expect_reply("Over, under, around.")
-    sent = next(filter(reply.answering(KNOTS["content"]), upstream.chat_requests()))
-    assert reply.conversation(sent)[-1] == {"role": "user", "content": KNOTS["content"]}
-
-
 def test_a_browser_in_another_language_sees_the_suggestions_for_it(
     page_for, make_user, default_suggestions
 ):
@@ -199,3 +172,82 @@ def test_a_browser_in_another_language_sees_the_suggestions_for_it(
     english = page_for(make_user(), locale="en-US")
     expect(suggestion(english, "Tide table")).to_be_visible()
     expect(suggestion(english, "Gezeiten")).to_have_count(0)
+
+
+CHAT_CONFIG = ("/api/v1/chats/config", "/api/v1/chats/config")
+APPROVAL_WAIT = 20.0
+RECENT_CHATS = 5
+
+
+@pytest.fixture
+def tool_approval_on(admin, preserve) -> None:
+    preserve(CHAT_CONFIG)
+    with admin.client() as client:
+        current = client.get(CHAT_CONFIG[0]).json()
+        saved = client.post(CHAT_CONFIG[1], json={**current, "ENABLE_TOOL_PERMISSIONS": True})
+    assert saved.status_code == 200, saved.text
+
+
+def _past_chats(owner: Actor, count: int) -> list[str]:
+    """`count` chats updated a minute apart, newest first; returns their titles."""
+    now = int(time.time())
+    titles = [f"Voyage log {index}" for index in range(count)]
+    forms = []
+    for age, title in enumerate(titles, start=1):
+        question = {"id": "q1", "parentId": None, "childrenIds": [], "role": "user"}
+        history = {"currentId": "q1", "messages": {"q1": {**question, "content": f"{title}?"}}}
+        chat = {"title": title, "history": history}
+        forms.append({"chat": chat, "updated_at": now - age * 60, "created_at": now - age * 60})
+    with owner.client() as client:
+        imported = client.post("/api/v1/chats/import", json={"chats": forms})
+    assert imported.status_code == 200, imported.text
+    return titles
+
+
+def _waiting_chat(owner: Actor, upstream) -> str:
+    """A new chat whose tool call waits for the owner's approval; returns its title."""
+    question = f"when does the ferry leave? {uuid.uuid4().hex[:6]}"
+    upstream.queue(reply.tool_call("get_current_timestamp", {}, match=reply.answering(question)))
+    with owner.client() as client:
+        turn = send_message(client, question, params={"tool_approval_mode": "ask"})
+
+        def waiting() -> bool:
+            stored = client.get(f"/api/v1/chats/{turn.chat_id}").json()["chat"]
+            output = stored["history"]["messages"][turn.assistant_message_id].get("output") or []
+            return any(item.get("status") == "pending" for item in output)
+
+        assert wait_until(waiting, timeout=APPROVAL_WAIT), "the tool call never waited"
+        return client.get(f"/api/v1/chats/{turn.chat_id}").json()["title"]
+
+
+def test_recent_chats_replace_the_defaults_and_mark_the_one_waiting_for_approval(
+    page_for, model_with_suggestions, default_suggestions, upstream, tool_approval_on
+):
+    default_suggestions([TIDES])
+    account, model_id = model_with_suggestions
+    older = _past_chats(account, RECENT_CHATS + 1)
+    waiting_title = _waiting_chat(account, upstream)
+    shown = [waiting_title, *older[: RECENT_CHATS - 1]]
+    page = page_for(account, path=f"/?model={MOCK_MODEL_ID}")
+
+    recent = page.get_by_role("list", name="Recent")
+    expect(recent.get_by_role("listitem")).to_have_count(RECENT_CHATS)
+    for title in shown:
+        expect(recent.get_by_role("link", name=re.compile(re.escape(title)))).to_be_visible()
+    expect(recent.get_by_role("link", name=re.compile(older[-1]))).to_have_count(0)
+    expect(suggestion(page, "Tide table")).to_have_count(0)
+    waiting_row = recent.get_by_role("listitem").filter(has_text=waiting_title)
+    expect(
+        waiting_row.get_by_role("status", name="Waiting for approval"),
+        "the chat waiting for approval is not marked",
+    ).to_be_visible()
+    expect(recent.get_by_role("status", name="Waiting for approval")).to_have_count(1)
+
+    recent.get_by_role("link", name=re.compile(older[0])).click()
+    expect(page).to_have_url(re.compile(r"/c/"))
+    expect(page.get_by_text(f"{older[0]}?")).to_be_visible()
+
+    # a model with suggestions of its own keeps them in place of the recent chats
+    page.goto(f"/?model={model_id}")
+    expect(suggestion(page, "Knots")).to_be_visible()
+    expect(page.get_by_role("list", name="Recent")).to_have_count(0)

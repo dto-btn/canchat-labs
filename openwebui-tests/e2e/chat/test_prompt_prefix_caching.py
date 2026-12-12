@@ -87,7 +87,7 @@ from utils.cached_chat import (
     tool_results,
     turn_on_tool,
 )
-from utils.chat_controls import control_button, open_chat_controls, open_section
+from utils.chat_controls import open_chat_controls, open_section
 from utils.chat_surface import side_chat_titled, start_on_folder_page
 from utils.chat_ui import (
     chat_input,
@@ -98,6 +98,7 @@ from utils.chat_ui import (
     split_screen,
     start_from_link,
 )
+from utils.model_params import set_number
 
 pytestmark = [pytest.mark.journey, pytest.mark.requires_browser, pytest.mark.requires_source]
 
@@ -107,7 +108,7 @@ TIMER_PROMPT = "Time to leave for the ferry."
 CACHE_STEADY = {"working_directory_context": False, "user_shell_tools": "always"}
 TIDE_TOOL = """
 class Tools:
-    def tide_time(self, harbour: str) -> str:
+    async def tide_time(self, harbour: str) -> str:
         \"\"\"
         The next high tide in a harbour.
         :param harbour: The harbour's name
@@ -256,7 +257,9 @@ def test_a_chat_with_an_open_terminal_only_appends(terminal_chat, open_terminal,
     assert {"run_command", "write_file", "read_file"} <= {
         tool["function"]["name"] for tool in requests[0]["tools"]
     }
-    assert "You have access to a computer" in requests[0]["messages"][0]["content"]
+    assert open_terminal.system_prompt() in requests[0]["messages"][0]["content"], (
+        "the model was not sent the terminal's system prompt"
+    )
     assert (open_terminal.home / "ferry.txt").read_text() == "06:40 from pier 7\n"
     assert_append_only(requests)
 
@@ -444,8 +447,7 @@ def test_a_temperature_and_model_description_change_mid_chat_only_append(
     ask(chat, upstream, "good morning", reply.text("Morning."))
 
     panel = open_section(open_chat_controls(chat), "Advanced Params")
-    control_button(panel, "Temperature").click()
-    panel.get_by_role("spinbutton", name="Temperature").fill("0.2")
+    set_number(panel, "Temperature", "0.2")
     close_menu(chat)
     with admin.client() as client:
         stored = client.get("/api/v1/models/model", params={"id": cached_setup.id}).json()

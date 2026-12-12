@@ -34,6 +34,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - variant: cuda
+            target: runtime
+            image_name: cuda
+
+          - variant: cuda
+            target: debug
+            image_name: cuda-debug
+
           - variant: cpu
             target: runtime
             image_name: cpu

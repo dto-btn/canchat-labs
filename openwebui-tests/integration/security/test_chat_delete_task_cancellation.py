@@ -9,12 +9,20 @@ Twin of unit/security/test_chat_delete_task_cancellation.py.
 
 Discriminates: passes on dev bbfa876af; with the task cancellation moved back in front of the
 authorization the refused deletes still cut the reply short.
+
+Regression open-webui/open-webui#35056: deleting a folder with its chats, or all chats, left the
+chats' replies streaming, while deleting one chat stops them. Red on dev 893584700 for the folder
+and all-chats cases until the fix merges; the one-chat case passes there.
 """
 
 from __future__ import annotations
 
+import uuid
+
+import httpx
 import pytest
 
+from harness.actors import admin_of, sign_in
 from harness.chat import ask, wait_for_reply
 from harness.inflight import LAST_PIECE, start_slow_reply
 
@@ -79,17 +87,113 @@ def test_a_bulk_delete_only_removes_the_callers_chats(make_user, upstream):
         assert owner_client.get(f"/api/v1/chats/{owner_turn.chat_id}").status_code == 200
 
 
-def test_the_owners_delete_still_stops_their_reply(admin, make_user, upstream):
+def delete_the_chat(client, chat_id: str):
+    return client.delete(f"/api/v1/chats/{chat_id}")
+
+
+def delete_its_folder(client, chat_id: str):
+    created = client.post("/api/v1/folders/", json={"name": f"Folder {uuid.uuid4().hex[:6]}"})
+    assert created.status_code == 200, created.text
+    folder_id = created.json()["id"]
+    moved = client.post(f"/api/v1/chats/{chat_id}/folder", json={"folder_id": folder_id})
+    assert moved.status_code == 200, moved.text
+    return client.delete(f"/api/v1/folders/{folder_id}", params={"delete_contents": True})
+
+
+def delete_all_chats(client, chat_id: str):
+    return client.delete("/api/v1/chats/")
+
+
+OWNER_DELETIONS = pytest.mark.parametrize(
+    "delete",
+    [delete_the_chat, delete_its_folder, delete_all_chats],
+    ids=["the chat", "its folder with its chats", "all chats"],
+)
+
+
+@OWNER_DELETIONS
+def test_the_owners_delete_still_stops_their_reply(delete, admin, make_user, upstream):
+    """The folder and all-chats cases are open-webui/open-webui#35056."""
     with make_user().client() as owner_client, admin.client() as admin_client:
-        turn = start_slow_reply(owner_client, upstream)
+        # streams for six seconds, so a reply left running is still listed after the delete
+        turn = start_slow_reply(owner_client, upstream, chunk_delay=0.3)
         running = owner_client.get(f"/api/tasks/chat/{turn.chat_id}").json()["task_ids"]
         assert running, "the slow reply has no task to stop"
 
-        deleted = owner_client.delete(f"/api/v1/chats/{turn.chat_id}")
+        deleted = delete(owner_client, turn.chat_id)
         assert deleted.status_code == 200 and deleted.json() is True, deleted.text
+        assert owner_client.get(f"/api/v1/chats/{turn.chat_id}").status_code != 200
 
-        still_running = set(admin_client.get("/api/tasks").json()["tasks"])
-        assert not still_running & set(running)
+        still_running = set(admin_client.get("/api/tasks").json()["tasks"]) & set(running)
+        assert not still_running, (
+            f"the deleted chat's reply kept running: tasks {sorted(still_running)} still listed"
+        )
+
+
+def test_deleting_a_user_stops_their_reply(admin, make_user, upstream):
+    """Regression open-webui/open-webui#35060: deleting a user left their reply running."""
+    owner = make_user()
+    with owner.client() as owner_client, admin.client() as admin_client:
+        # streams for six seconds, so a reply left running is still listed after the delete
+        turn = start_slow_reply(owner_client, upstream, chunk_delay=0.3)
+        running = owner_client.get(f"/api/tasks/chat/{turn.chat_id}").json()["task_ids"]
+        assert running, "the slow reply has no task to stop"
+
+        deleted = admin_client.delete(f"/api/v1/users/{owner.id}")
+        assert deleted.status_code == 200 and deleted.json() is True, deleted.text
+        assert admin_client.get(f"/api/v1/chats/{turn.chat_id}").status_code != 200
+
+        still_running = set(admin_client.get("/api/tasks").json()["tasks"]) & set(running)
+        assert not still_running, (
+            f"the deleted user's reply kept running: tasks {sorted(still_running)} still listed"
+        )
+
+
+SCIM_TOKEN = "scim-provisioning-token"
+
+
+def test_deprovisioning_a_user_over_scim_stops_their_reply(instance_with):
+    """Regression open-webui/open-webui#35060: a SCIM delete left the user's reply running."""
+    launched = instance_with(
+        {"ENABLE_SCIM": "true", "SCIM_TOKEN": SCIM_TOKEN, "SCIM_AUTH_PROVIDER": "oidc"}
+    )
+    scim_headers = {"Authorization": f"Bearer {SCIM_TOKEN}"}
+    email = f"sso-{uuid.uuid4().hex[:8]}@example.com"
+    provisioned = httpx.post(
+        f"{launched.base_url}/api/v1/scim/v2/Users",
+        headers=scim_headers,
+        json={
+            "userName": email,
+            "displayName": "SSO User",
+            "emails": [{"value": email, "primary": True}],
+        },
+        timeout=60.0,
+    )
+    assert provisioned.status_code == 201, provisioned.text
+    account_id = provisioned.json()["id"]
+    with admin_of(launched).client() as admin_client:
+        password_set = admin_client.post(
+            f"/api/v1/users/{account_id}/update", json={"password": "userpassword123"}
+        )
+        assert password_set.status_code == 200, password_set.text
+        token = sign_in(launched, email, "userpassword123")
+        with launched.client(token) as owner_client:
+            turn = start_slow_reply(owner_client, launched.upstream, chunk_delay=0.3)
+            running = owner_client.get(f"/api/tasks/chat/{turn.chat_id}").json()["task_ids"]
+            assert running, "the slow reply has no task to stop"
+
+        deprovisioned = httpx.delete(
+            f"{launched.base_url}/api/v1/scim/v2/Users/{account_id}",
+            headers=scim_headers,
+            timeout=60.0,
+        )
+        assert deprovisioned.status_code == 204, deprovisioned.text
+        assert admin_client.get(f"/api/v1/chats/{turn.chat_id}").status_code != 200
+
+        still_running = set(admin_client.get("/api/tasks").json()["tasks"]) & set(running)
+        assert not still_running, (
+            f"the removed user's reply kept running: tasks {sorted(still_running)} still listed"
+        )
 
 
 def test_an_admin_can_delete_another_users_chat(admin, make_user, upstream):

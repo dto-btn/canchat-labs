@@ -13,7 +13,10 @@ place of the list; it sent the account home before.
 The page's More menu, header and instructions (v0.13.4): Duplicate makes a new automation with the
 same instructions, model and schedule, whose own edits leave the original as it was; Copy link
 copies an address that opens the automation for its owner and is refused to an account without
-access to it; instructions longer than the preview open collapsed and Show more shows all of them.
+access to it; instructions longer than the preview open collapsed and Expand shows all of them
+(the Show more and Show less toggle became Expand and Collapse in dev 00bc5c3dc). Since dev
+344491461 the page writes a schedule out on its trigger card (every 1 day at 09:00), and the
+schedule is edited by picking its unit there.
 
 Bug, open-webui/open-webui#34427: the page rebuilds a stored schedule in its own form and compared
 that with the stored text, so an automation the model's tool saved with a start date opened with
@@ -33,7 +36,7 @@ Retargeted to the editor page on dev 2fdf4ce6b, where a frontend copy saving the
 the edit test red and one whose switch does not save the pausing test. The unsaved changes test
 is red on dev 2fdf4ce6b and passes on the fix branch.
 On dev f80a4f782 one frontend copy copying the list's address for Copy link and opening long
-instructions expanded turns the Copy link and Show more tests red, and a backend copy that lets
+instructions expanded turns the Copy link and Expand tests red, and a backend copy that lets
 anyone read any automation turns the Copy link test red; the duplicate test is red on dev
 f80a4f782 (#35044) and passes on the fix branch.
 """
@@ -45,20 +48,24 @@ import re
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from harness import automations
 from harness.access import make_group
 from utils.automations_page import (
     automation_page,
     automation_row,
     collapsed_instructions,
+    dialog_name_box,
     edit_instructions,
     expect_instructions,
     expect_no_runs,
+    expect_schedule,
     instructions,
     name_box,
     open_automation,
     open_page_menu_entry,
     property_row,
     save_changes,
+    trigger_card,
     wait_until_loaded,
 )
 from utils.clipboard import copied, loopback_clipboard
@@ -90,8 +97,8 @@ def test_an_automation_is_listed_with_its_schedule_and_opens_from_the_list(
     row.click()
 
     expect(page).to_have_url(re.compile(f"/automations/{automation['id']}$"))
-    expect_instructions(page, automation["data"]["prompt"])
-    expect(property_row(page, "Schedule")).to_contain_text("Daily")
+    expect_instructions(page, automations.action_of(automation)["prompt"])
+    expect_schedule(page, "day", at="09:00")
     expect(property_row(page, "Next run")).to_contain_text(re.compile(r"9:00\s?AM"))
     expect(property_row(page, "Status")).to_contain_text("Active")
 
@@ -106,16 +113,16 @@ def test_an_edit_to_title_prompt_and_schedule_survives_a_reload(
     open_automation(page, automation)
 
     name_box(page).fill(new_title)
-    edit_instructions(page, automation["data"]["prompt"]).fill(new_prompt)
-    automation_page(page).get_by_role("button", name="Daily", exact=True).click()
-    page.get_by_role("combobox").select_option(label="Hourly")
-    automation_page(page).get_by_role("button", name="Hourly", exact=True).click()
+    edit_instructions(page, automations.action_of(automation)["prompt"]).fill(new_prompt)
+    expect_schedule(page, "day", at="09:00")
+    trigger_card(page).get_by_role("combobox", name="Repeat").select_option(label="hour")
     save_changes(page)
 
     page.reload()
     expect_instructions(page, new_prompt)
     expect(name_box(page)).to_have_value(new_title)
-    expect(property_row(page, "Schedule")).to_contain_text("Hourly")
+    expect_schedule(page, "hour")
+    expect(trigger_card(page).get_by_label("Time", exact=True)).to_have_count(0)
     tabs = page.get_by_role("tablist", name="Tabs")
     expect(tabs.get_by_role("tab", name=new_title, exact=True)).to_be_visible()
 
@@ -243,8 +250,8 @@ def _stored(owner, automation_id: str) -> dict:
 def _what_it_does(automation: dict) -> dict:
     return {
         "name": automation["name"],
-        "prompt": automation["data"]["prompt"],
-        "model_id": automation["data"]["model_id"],
+        "prompt": automations.action_of(automation)["prompt"],
+        "model_id": automations.action_of(automation)["model_id"],
         "next_run_at": automation["next_run_at"],
         "next_runs": automation["next_runs"],
         "is_active": automation["is_active"],
@@ -261,11 +268,9 @@ def test_duplicate_makes_a_copy_that_is_edited_on_its_own(page_for, scheduler, m
     open_page_menu_entry(page, "Duplicate")
     dialog = page.get_by_role("dialog")
     wait_until_loaded(dialog)
-    expect(dialog.get_by_role("textbox", name="Automation title")).to_have_value(
-        f"{original['name']} (Copy)"
-    )
+    expect(dialog_name_box(dialog)).to_have_value(f"{original['name']} (Copy)")
     expect(dialog.get_by_role("textbox", name="Instructions")).to_have_value(
-        original["data"]["prompt"]
+        automations.action_of(original)["prompt"]
     )
     with page.expect_response(
         lambda response: response.url.endswith("/api/v1/automations/create")
@@ -276,9 +281,9 @@ def test_duplicate_makes_a_copy_that_is_edited_on_its_own(page_for, scheduler, m
     assert copy_id != original["id"], "Duplicate saved over the original instead of a new one"
 
     expect(page).to_have_url(re.compile(f"/automations/{copy_id}$"))
-    expect_instructions(page, original["data"]["prompt"])
+    expect_instructions(page, automations.action_of(original)["prompt"])
     expect(name_box(page)).to_have_value(f"{original['name']} (Copy)")
-    expect(property_row(page, "Schedule")).to_contain_text("Daily")
+    expect_schedule(page, "day", at="09:00")
     expect(
         property_row(page, "Next run"),
         "the copy runs on other dates than the original (open-webui/open-webui#35044)",
@@ -291,7 +296,7 @@ def test_duplicate_makes_a_copy_that_is_edited_on_its_own(page_for, scheduler, m
     edited_name = f"{original['name']} for the board"
     edited_prompt = "Write the monthly report for the board."
     name_box(page).fill(edited_name)
-    edit_instructions(page, original["data"]["prompt"]).fill(edited_prompt)
+    edit_instructions(page, automations.action_of(original)["prompt"]).fill(edited_prompt)
     save_changes(page)
 
     copy = _what_it_does(_stored(scheduler, copy_id))
@@ -321,7 +326,7 @@ def test_copy_link_opens_the_automation_for_its_owner_and_no_one_else(
 
     page.goto("/")
     page.goto(link)
-    expect_instructions(page, automation["data"]["prompt"])
+    expect_instructions(page, automations.action_of(automation)["prompt"])
     expect(name_box(page)).to_have_value(automation["name"])
 
     stranger = make_user()
@@ -335,7 +340,7 @@ def test_copy_link_opens_the_automation_for_its_owner_and_no_one_else(
         f"the link opened someone else's automation for a stranger: {answered.value.status}"
     )
     expect(stranger_page.get_by_placeholder("Automation name")).to_have_count(0)
-    expect(stranger_page.get_by_text(automation["data"]["prompt"])).to_have_count(0)
+    expect(stranger_page.get_by_text(automations.action_of(automation)["prompt"])).to_have_count(0)
     expect(stranger_page.get_by_text(automation["name"])).to_have_count(0)
 
 
@@ -343,7 +348,7 @@ def _cut_off(preview: Locator) -> bool:
     return preview.evaluate("element => element.scrollHeight > element.clientHeight + 1")
 
 
-def test_long_instructions_open_collapsed_and_show_more_reveals_all_of_them(
+def test_long_instructions_open_collapsed_and_expand_reveals_all_of_them(
     page_for, scheduler, make_automation
 ):
     lines = [f"Step {number}: check source {number} for news." for number in range(1, 13)]
@@ -353,23 +358,24 @@ def test_long_instructions_open_collapsed_and_show_more_reveals_all_of_them(
     page = page_for(scheduler)
     open_automation(page, automation)
 
-    show_more = automation_page(page).get_by_role("button", name="Show more", exact=True)
-    expect(show_more).to_have_attribute("aria-expanded", "false")
+    expand = automation_page(page).get_by_role("button", name="Expand", exact=True)
+    expect(expand).to_be_visible()
     expect(instructions(page)).to_have_count(0)
     preview = collapsed_instructions(page)
+    expect(preview).to_have_attribute("aria-expanded", "false")
     expect(preview).to_contain_text(lines[0])
     assert _cut_off(preview), "the collapsed instructions show all twelve lines, not a preview"
 
-    show_more.click()
+    expand.click()
     expect(instructions(page)).to_have_value(long_prompt)
     expect(instructions(page)).to_be_visible()
-    assert not _cut_off(instructions(page)), "Show more opened the instructions still cut off"
-    show_less = automation_page(page).get_by_role("button", name="Show less", exact=True)
-    expect(show_less).to_have_attribute("aria-expanded", "true")
+    assert not _cut_off(instructions(page)), "Expand opened the instructions still cut off"
+    expect(expand).to_have_count(0)
+    collapse = automation_page(page).get_by_role("button", name="Collapse", exact=True)
 
-    show_less.click()
+    collapse.click()
     expect(collapsed_instructions(page)).to_be_visible()
     expect(instructions(page)).to_have_count(0)
 
     open_automation(page, short)
-    expect(automation_page(page).get_by_role("button", name="Show more")).to_have_count(0)
+    expect(automation_page(page).get_by_role("button", name="Expand")).to_have_count(0)

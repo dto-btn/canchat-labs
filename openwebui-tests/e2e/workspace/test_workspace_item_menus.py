@@ -37,7 +37,7 @@ from utils.workspace_list import item_row
 
 pytestmark = [pytest.mark.journey, pytest.mark.requires_browser, pytest.mark.requires_source]
 
-TOOL_SOURCE = 'class Tools:\n    def ping(self) -> str:\n        return "pong"\n'
+TOOL_SOURCE = 'class Tools:\n    async def ping(self) -> str:\n        return "pong"\n'
 
 
 @pytest.fixture
@@ -251,8 +251,9 @@ def test_a_version_in_the_prompt_history_can_be_deleted_but_not_the_live_one(pag
     expect(page.get_by_role("textbox", name="Prompt Content")).to_have_value(
         "Summarise in one line."
     )
-    picker = page.get_by_label("History", exact=True)
-    expect(picker).to_have_text("Live")
+    # Named by the version it shows and then History since dev f28453104.
+    picker = page.get_by_role("button", name=re.compile(r"History$"))
+    expect(picker).to_have_accessible_name("Live History")
 
     picker.click()
     older_row = page.get_by_role("menuitemradio", name="First draft").locator("xpath=..")
