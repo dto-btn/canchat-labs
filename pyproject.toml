@@ -175,7 +175,7 @@ ignore-words-list = 'ans'
 
 [dependency-groups]
 backend-test = [
-    "allure-pytest==2.16.0",
+    "allure-pytest==2.16.2",
     "coverage==7.18.0",
     "en-core-web-sm",
     "pgserver==0.1.4",
