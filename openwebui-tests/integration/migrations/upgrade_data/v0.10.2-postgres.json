@@ -1,0 +1,498 @@
+{
+  "release": "v0.10.2",
+  "engine": "postgres",
+  "data_dir": "/tmp/seed-v0.10.2-2u0b_4o7/data",
+  "accounts": {
+    "admin": {
+      "name": "Ada Admin",
+      "email": "admin@example.com",
+      "password": "admin-pass-1",
+      "id": "1eeb9c26-28cc-473b-87c9-97fff7712852",
+      "role": "admin"
+    },
+    "alice": {
+      "name": "Alice Author",
+      "email": "alice@example.com",
+      "password": "alice-pass-1",
+      "id": "a7587c6d-ad54-416f-a3e4-c13719d860ca",
+      "role": "user"
+    },
+    "bob": {
+      "name": "Bob Reader",
+      "email": "bob@example.com",
+      "password": "bob-pass-1",
+      "id": "277bd5e1-f254-4c9f-8e12-dca1ef827f15",
+      "role": "user"
+    },
+    "carol": {
+      "name": "Carol Outsider",
+      "email": "carol@example.com",
+      "password": "carol-pass-1",
+      "id": "9b11d38f-49f7-4ee5-b73e-e347cb430b8b",
+      "role": "user"
+    }
+  },
+  "group": {
+    "id": "b14d69a8-f94a-4741-8718-57159b00469e",
+    "name": "Research",
+    "members": [
+      "alice",
+      "bob"
+    ],
+    "permissions": {
+      "workspace": {
+        "models": true
+      }
+    }
+  },
+  "settings": {
+    "admin": {
+      "DEFAULT_USER_ROLE": "user",
+      "ENABLE_COMMUNITY_SHARING": false,
+      "ENABLE_CHANNELS": true,
+      "WEBUI_URL": "https://chat.example.com"
+    },
+    "permissions": {
+      "chat.delete": false,
+      "workspace.prompts": true,
+      "workspace.skills": true
+    },
+    "banner": {
+      "id": "upgrade-banner",
+      "type": "info",
+      "title": "Maintenance",
+      "content": "Maintenance on Sunday",
+      "dismissible": true,
+      "timestamp": 1700000000
+    },
+    "alice_ui": {
+      "theme": "dark",
+      "chatBubble": false,
+      "notesSeen": 3
+    },
+    "bob_ui": {
+      "models": [
+        "research-assistant"
+      ]
+    }
+  },
+  "prompts": {
+    "summarize": {
+      "owner": "admin",
+      "name": "Summarize",
+      "content": "Summarize the following text in three bullet points.",
+      "readers": [
+        "alice",
+        "bob"
+      ]
+    },
+    "alice-draft": {
+      "owner": "alice",
+      "name": "Alice's draft",
+      "content": "Draft a polite reply to this email.",
+      "readers": []
+    }
+  },
+  "tool": {
+    "id": "weather_tool",
+    "name": "Weather",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "function": {
+    "id": "shout_filter",
+    "name": "Shout filter",
+    "valves": {
+      "suffix": "!!!"
+    }
+  },
+  "plain_tool": {
+    "id": "plain_weather_tool",
+    "name": "Plain weather",
+    "method": "get_weather",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "plain_function": {
+    "id": "plain_shout_filter",
+    "name": "Plain shout filter",
+    "method": "inlet",
+    "valves": {
+      "suffix": "!!!"
+    }
+  },
+  "model": {
+    "id": "research-assistant",
+    "name": "Research assistant",
+    "system": "You answer from the handbook.",
+    "readers": [
+      "bob"
+    ]
+  },
+  "skills": {
+    "trip-planner": {
+      "id": "trip-planner",
+      "user_id": "a7587c6d-ad54-416f-a3e4-c13719d860ca",
+      "name": "Trip planner",
+      "description": "Plans multi-city trips by train.",
+      "content": "---\nname: trip-planner\ndescription: Plans multi-city trips by train.\n---\n\n# Trip planner\n\n1. Ask for the cities and the dates.\n2. Prefer night trains over flights.\n3. Keep every transfer above 40 minutes.\n4. Name the platform for every departure.\n",
+      "meta": {
+        "tags": [
+          "travel"
+        ]
+      },
+      "is_active": true,
+      "created_at": 1796064215,
+      "updated_at": 1796064216,
+      "grants": [
+        {
+          "principal_type": "group",
+          "principal_id": "b14d69a8-f94a-4741-8718-57159b00469e",
+          "permission": "read"
+        },
+        {
+          "principal_type": "user",
+          "principal_id": "277bd5e1-f254-4c9f-8e12-dca1ef827f15",
+          "permission": "write"
+        }
+      ],
+      "owner": "alice",
+      "readers": [
+        "alice",
+        "bob"
+      ],
+      "writers": [
+        "alice",
+        "bob"
+      ]
+    },
+    "uebersetzer": {
+      "id": "uebersetzer",
+      "user_id": "a7587c6d-ad54-416f-a3e4-c13719d860ca",
+      "name": "\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80",
+      "description": "",
+      "content": "# \u00dcbersetzer \ud83c\udf0d\r\n\r\n\u00dcbersetze h\u00f6flich: \u00abGr\u00fc\u00df Gott\u00bb \u2192 \u300c\u3053\u3093\u306b\u3061\u306f\u300d, \u4f60\u597d, \u041f\u0440\u0438\u0432\u0435\u0442, \u0645\u0631\u062d\u0628\u0627, \u05e9\u05dc\u05d5\u05dd.\r\n\tKeep combining marks (e\u0301, n\u0303) and emoji with modifiers (\ud83d\udc4b\ud83c\udffd).  \r\nMath stays: \u2211 x\u00b2 \u2264 \u221e; quotes stay: \u2018single\u2019 \u201cdouble\u201d `<$PATH>`.\r\n",
+      "meta": {
+        "tags": []
+      },
+      "is_active": true,
+      "created_at": 1796064216,
+      "updated_at": 1796064216,
+      "grants": [],
+      "owner": "alice",
+      "readers": [
+        "alice"
+      ],
+      "writers": [
+        "alice"
+      ]
+    },
+    "old-habits": {
+      "id": "old-habits",
+      "user_id": "277bd5e1-f254-4c9f-8e12-dca1ef827f15",
+      "name": "Old habits",
+      "description": null,
+      "content": "Answer in Latin.",
+      "meta": {
+        "tags": []
+      },
+      "is_active": false,
+      "created_at": 1796064216,
+      "updated_at": 1796064216,
+      "grants": [],
+      "owner": "bob",
+      "readers": [
+        "bob"
+      ],
+      "writers": [
+        "bob"
+      ]
+    },
+    "house-style": {
+      "id": "house-style",
+      "user_id": "1eeb9c26-28cc-473b-87c9-97fff7712852",
+      "name": "House style",
+      "description": "How every answer is formatted.",
+      "content": "Use sentence case headings and no exclamation marks.",
+      "meta": {
+        "tags": []
+      },
+      "is_active": true,
+      "created_at": 1796064216,
+      "updated_at": 1796064216,
+      "grants": [
+        {
+          "principal_type": "user",
+          "principal_id": "*",
+          "permission": "read"
+        }
+      ],
+      "owner": "admin",
+      "readers": [
+        "alice",
+        "bob",
+        "carol"
+      ],
+      "writers": []
+    },
+    "dave-notes": {
+      "id": "dave-notes",
+      "user_id": "fab11065-423d-414b-86c6-43bca5d99dee",
+      "name": "Dave's notes",
+      "description": "Left behind.",
+      "content": "Hand over to the next shift at six.",
+      "meta": {
+        "tags": []
+      },
+      "is_active": true,
+      "created_at": 1796064216,
+      "updated_at": 1796064216,
+      "grants": [
+        {
+          "principal_type": "group",
+          "principal_id": "b14d69a8-f94a-4741-8718-57159b00469e",
+          "permission": "read"
+        }
+      ],
+      "owner": null,
+      "readers": [
+        "alice",
+        "bob"
+      ],
+      "writers": []
+    }
+  },
+  "deleted_account": {
+    "name": "Dave Departed",
+    "email": "dave@example.com",
+    "password": "dave-pass-1",
+    "id": "fab11065-423d-414b-86c6-43bca5d99dee"
+  },
+  "knowledge": {
+    "id": "0fbb6048-a35a-49a2-a72d-140e05431d0f",
+    "name": "Handbook",
+    "file_id": "907dc349-4714-46f6-9e5d-edfbb2488282",
+    "filename": "handbook.txt",
+    "text": "The upgrade handbook says the lighthouse key hangs behind the blue door.",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "folders": {
+    "parent": {
+      "id": "cd5915ed-8b8b-4918-a2f5-3709e503a5a7",
+      "name": "Trips"
+    },
+    "child": {
+      "id": "0172f402-57ec-443f-883d-9b062d928e37",
+      "name": "Vienna"
+    }
+  },
+  "chats": {
+    "branched": {
+      "id": "d3efc6a7-58a4-417a-9929-ff3ce2e26f96",
+      "title": "Packing for Vienna",
+      "current_id": "a2-0000-4000-8000-000000000000",
+      "messages": {
+        "u1-0000-4000-8000-000000000000": {
+          "parent": null,
+          "children": [
+            "a1-0000-4000-8000-000000000000",
+            "a1b-0000-4000-8000-000000000000"
+          ],
+          "role": "user",
+          "content": "What should I pack for Vienna?"
+        },
+        "a1-0000-4000-8000-000000000000": {
+          "parent": "u1-0000-4000-8000-000000000000",
+          "children": [],
+          "role": "assistant",
+          "content": "Pack an umbrella."
+        },
+        "a1b-0000-4000-8000-000000000000": {
+          "parent": "u1-0000-4000-8000-000000000000",
+          "children": [
+            "u2-0000-4000-8000-000000000000"
+          ],
+          "role": "assistant",
+          "content": "<details type=\"tool_calls\" done=\"true\" id=\"call_1\" name=\"get_weather\" arguments=\"{&quot;city&quot;: &quot;Vienna&quot;}\" result=\"&quot;Sunny in Vienna&quot;\">\n<summary>Tool Executed</summary>\n</details>\nIt is sunny, so pack sunglasses."
+        },
+        "u2-0000-4000-8000-000000000000": {
+          "parent": "a1b-0000-4000-8000-000000000000",
+          "children": [
+            "a2-0000-4000-8000-000000000000"
+          ],
+          "role": "user",
+          "content": "And for the evening?"
+        },
+        "a2-0000-4000-8000-000000000000": {
+          "parent": "u2-0000-4000-8000-000000000000",
+          "children": [],
+          "role": "assistant",
+          "content": "A light jacket."
+        }
+      },
+      "folder_id": "0172f402-57ec-443f-883d-9b062d928e37",
+      "share_id": "b8e996ed-26d1-47fc-81e7-f252f33bd59c"
+    },
+    "live": {
+      "id": "63f73059-28b6-435a-8c24-fa3267e34124",
+      "title": "Schnitzel questions",
+      "current_id": "c671c8d8-dfb2-47fb-bdb8-481f7fdc4e49",
+      "messages": {
+        "9ef95818-052f-4086-b24c-2c46b84a7e83": {
+          "parent": null,
+          "children": [
+            "aa2e9559-7acf-4277-a821-1ee4720c76c2"
+          ],
+          "role": "user",
+          "content": "What is a Schnitzel?"
+        },
+        "aa2e9559-7acf-4277-a821-1ee4720c76c2": {
+          "parent": "9ef95818-052f-4086-b24c-2c46b84a7e83",
+          "children": [
+            "4f2e9e35-0ded-4d50-b7d5-7262da8e01ce"
+          ],
+          "role": "assistant",
+          "content": ""
+        },
+        "4f2e9e35-0ded-4d50-b7d5-7262da8e01ce": {
+          "parent": "aa2e9559-7acf-4277-a821-1ee4720c76c2",
+          "children": [
+            "c671c8d8-dfb2-47fb-bdb8-481f7fdc4e49"
+          ],
+          "role": "user",
+          "content": "How do I eat it?"
+        },
+        "c671c8d8-dfb2-47fb-bdb8-481f7fdc4e49": {
+          "parent": "4f2e9e35-0ded-4d50-b7d5-7262da8e01ce",
+          "children": [],
+          "role": "assistant",
+          "content": ""
+        }
+      },
+      "reply_id": "aa2e9559-7acf-4277-a821-1ee4720c76c2"
+    },
+    "cited": {
+      "id": "b1fa89eb-799b-41f8-aa96-714337726974",
+      "title": "Lighthouse key",
+      "current_id": "7121d107-f8f4-4fd3-bb11-0035350e14f5",
+      "messages": {
+        "3fb8941e-5b0b-49ef-b999-2b794ae67840": {
+          "parent": null,
+          "children": [
+            "7121d107-f8f4-4fd3-bb11-0035350e14f5"
+          ],
+          "role": "user",
+          "content": "Where does the lighthouse key hang?"
+        },
+        "7121d107-f8f4-4fd3-bb11-0035350e14f5": {
+          "parent": "3fb8941e-5b0b-49ef-b999-2b794ae67840",
+          "children": [],
+          "role": "assistant",
+          "content": ""
+        }
+      },
+      "question": "Where does the lighthouse key hang?",
+      "answer": "Behind the blue door [1].",
+      "cited": [
+        "Handbook"
+      ]
+    },
+    "archived": {
+      "id": "94f178ff-1200-4b06-8cb8-4b856ed746fd",
+      "title": "Old plans"
+    },
+    "rated": {
+      "id": "eec09188-014c-43c2-b852-328a27583cf0",
+      "title": "Getting to the Prater",
+      "current_id": "be5fb333-d858-418d-81b1-141fd6fb4deb",
+      "messages": {
+        "ec0cc06e-c9cf-4992-ac2e-f7a4d33cb7ca": {
+          "parent": null,
+          "children": [
+            "a459b1df-35a5-420c-b063-17b10797ee68"
+          ],
+          "role": "user",
+          "content": "How do I get to the Prater?"
+        },
+        "a459b1df-35a5-420c-b063-17b10797ee68": {
+          "parent": "ec0cc06e-c9cf-4992-ac2e-f7a4d33cb7ca",
+          "children": [
+            "b01eaedd-8fff-494d-96b1-8a73fc759ff9"
+          ],
+          "role": "assistant",
+          "content": ""
+        },
+        "b01eaedd-8fff-494d-96b1-8a73fc759ff9": {
+          "parent": "a459b1df-35a5-420c-b063-17b10797ee68",
+          "children": [
+            "be5fb333-d858-418d-81b1-141fd6fb4deb"
+          ],
+          "role": "user",
+          "content": "And back?"
+        },
+        "be5fb333-d858-418d-81b1-141fd6fb4deb": {
+          "parent": "b01eaedd-8fff-494d-96b1-8a73fc759ff9",
+          "children": [],
+          "role": "assistant",
+          "content": ""
+        }
+      },
+      "rated_id": "a459b1df-35a5-420c-b063-17b10797ee68",
+      "failed": {
+        "id": "be5fb333-d858-418d-81b1-141fd6fb4deb",
+        "error": {
+          "content": "the provider is down"
+        }
+      }
+    }
+  },
+  "chat_file": {
+    "id": "97beaa28-29b3-4484-a8bf-d72def69f72a",
+    "filename": "packing.txt",
+    "text": "Packing list: umbrella, passport, a very old map of Vienna."
+  },
+  "feedback": {
+    "id": "c8f2dbdf-089b-4346-8c19-190e54775c9e",
+    "reason": "Accurate",
+    "rating": 1
+  },
+  "note": {
+    "id": "87c7032d-fb9b-4fc0-9859-564f6507a27a",
+    "title": "Groceries",
+    "md": "# Groceries\n\n- apples\n- *dark* chocolate",
+    "writers": [
+      "bob"
+    ]
+  },
+  "memories": {
+    "owner": "alice",
+    "contents": [
+      "Alice is allergic to peanuts.",
+      "Alice prefers window seats."
+    ]
+  },
+  "channel": {
+    "id": "697137d8-517d-4e6d-ab02-64358c312cb0",
+    "name": "lighthouse",
+    "readers": [
+      "alice",
+      "bob"
+    ],
+    "message": {
+      "id": "9f32c0b9-09d1-43e6-a4fc-16dd9bf71dc5",
+      "content": "Who has the lighthouse key?"
+    },
+    "reply": {
+      "id": "b5e99dde-bd3b-4bbd-ad73-279d65ffdce3",
+      "content": "Behind the blue door."
+    },
+    "reaction": "thumbsup"
+  }
+}

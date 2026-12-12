@@ -15,6 +15,13 @@
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
+    "openwebui-tests/pyproject.toml",
+    "openwebui-tests/harness/open_terminal_full.Dockerfile",
+    "openwebui-tests/.github/**",
+    "openwebui-tests/frontend/package.json",
+    "openwebui-tests/frontend/package-lock.json",
+    "openwebui-tests/pyproject.toml",
+    "openwebui-tests/.python-version",
     "openwebui/package.json",
     "openwebui/package-lock.json",
     "openwebui/backend/requirements*.txt",
@@ -41,6 +48,105 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Preserve getrandom 0.2 WebAssembly feature compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["getrandom"],
+      "allowedVersions": "<0.3.0"
+    },
+    {
+      "description": "Preserve Rust Base64 API compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["base64"],
+      "allowedVersions": "<0.23.0"
+    },
+    {
+      "description": "Preserve Rust SHA2 API compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["sha2"],
+      "allowedVersions": "<0.11.0"
+    },
+    {
+      "description": "Preserve Vite 6 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite"],
+      "allowedVersions": "<7.0.0"
+    },
+    {
+      "description": "Preserve Svelte Vite plugin 5 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/vite-plugin-svelte"],
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "description": "Preserve Vitest 4 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/*"],
+      "allowedVersions": "<5.0.0"
+    },
+    {
+      "description": "Preserve TypeScript 5 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "description": "Preserve Vite static copy plugin compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite-plugin-static-copy"],
+      "allowedVersions": "<3.0.0"
+    },
+    {
+      "description": "Preserve HTTPX compatibility with weaviate-client",
+      "matchManagers": ["pep621"],
+      "matchPackageNames": ["httpx"],
+      "allowedVersions": "<0.29.0"
+    },
+    {
+      "description": "Preserve Open WebUI compatibility with Svelte Flow 0.x",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@xyflow/svelte"],
+      "allowedVersions": "<1.0.0"
+    },
+    {
+      "description": "Preserve Open WebUI compatibility until upstream supports SvelteKit 3",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/kit"],
+      "allowedVersions": "<3.0.0"
+    },
+    {
+      "description": "Preserve SvelteKit 2 adapter compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/adapter-auto"],
+      "allowedVersions": "<8.0.0"
+    },
+    {
+      "description": "Preserve SvelteKit 2 node and static adapter compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/adapter-node"],
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "description": "Preserve SvelteKit 2 static adapter compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/adapter-static"],
+      "allowedVersions": "<4.0.0"
+    },
+    {
+      "description": "Prevent automatic Node.js and npm major upgrades",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["engines"],
+      "matchPackageNames": ["node", "npm"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Pin npm package manager version",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["engines"],
+      "matchPackageNames": ["npm"],
+      "rangeStrategy": "pin"
+    },
     {
       "description": "Use public Git tags for Aqua Security dependencies",
       "matchDatasources": ["github-tags", "github-releases"],

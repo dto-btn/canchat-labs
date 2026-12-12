@@ -83,7 +83,7 @@ jobs:
           ' "$RUNNER_TEMP/bearer.sarif" > /dev/null
 
       - name: Upload SARIF to GitHub
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/bearer.sarif
           category: bearer
@@ -139,7 +139,7 @@ jobs:
           ' "$RUNNER_TEMP/trivy.sarif" > /dev/null
 
       - name: Upload SARIF to GitHub
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
           category: trivy
@@ -161,7 +161,7 @@ jobs:
           python-version-file: pyproject.toml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version-file: pyproject.toml
 
@@ -203,7 +203,7 @@ jobs:
           ' "$RUNNER_TEMP/bandit.sarif" > /dev/null
 
       - name: Upload SARIF to GitHub
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/bandit.sarif
           category: bandit

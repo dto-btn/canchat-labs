@@ -1,0 +1,14 @@
+.env
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+allure-results/
+reports/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+frontend/node_modules/
+test-results/
+coverage-report/

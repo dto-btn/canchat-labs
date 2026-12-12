@@ -1,3 +1,5 @@
+
+---
 name: OpenWebUI Release Sync
 
 on:
@@ -12,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  UPSTREAM_REPOSITORY: open-webui/open-webui
   UPSTREAM_DIRECTORY: openwebui
+  TESTS_DIRECTORY: openwebui-tests
   MINIMUM_RELEASE_AGE: 14
 
 defaults:
@@ -23,11 +25,12 @@ defaults:
 jobs:
   upstream-sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Create App token
         id: create_token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RENOVATE_APP_ID }}
           private-key: ${{ secrets.RENOVATE_APP_KEY }}
@@ -45,13 +48,49 @@ jobs:
           persist-credentials: false
           token: ${{ steps.create_token.outputs.token }}
 
+      - name: Read upstream configuration
+        run: |
+          UPSTREAM_REPOSITORY=$(jq -er '.repository' upstream.json)
+          CURRENT_VERSION=$(jq -er '.version' upstream.json)
+
+          TESTS_REPOSITORY=$(jq -er '.tests.repository' upstream.json)
+          CURRENT_TESTS_RELEASE=$(jq -er '.tests.covered_release' upstream.json)
+          CURRENT_TESTS_COMMIT=$(jq -er '.tests.commit' upstream.json)
+
+          if [[ "$CURRENT_VERSION" != "$CURRENT_TESTS_RELEASE" ]]; then
+            echo "::error::Application and test release versions do not match."
+            exit 1
+          fi
+
+          if [[ ! "$CURRENT_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid upstream release version."
+            exit 1
+          fi
+
+          if [[ ! "$CURRENT_TESTS_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid upstream tests commit."
+            exit 1
+          fi
+
+          {
+            echo "UPSTREAM_REPOSITORY=$UPSTREAM_REPOSITORY"
+            echo "CURRENT_VERSION=$CURRENT_VERSION"
+            echo "TESTS_REPOSITORY=$TESTS_REPOSITORY"
+            echo "CURRENT_TESTS_RELEASE=$CURRENT_TESTS_RELEASE"
+            echo "CURRENT_TESTS_COMMIT=$CURRENT_TESTS_COMMIT"
+          } >> "$GITHUB_ENV"
+
+          echo "Application repository: $UPSTREAM_REPOSITORY"
+          echo "Application version: $CURRENT_VERSION"
+          echo "Tests repository: $TESTS_REPOSITORY"
+          echo "Tests release: $CURRENT_TESTS_RELEASE"
+          echo "Tests commit: $CURRENT_TESTS_COMMIT"
+
       - name: Find upstream release
         id: upstream
         env:
           GH_TOKEN: ${{ steps.create_token.outputs.token }}
         run: |
-          CURRENT_VERSION=$(jq -er '.version' upstream.json)
-
           CUTOFF=$(date -u -d "$MINIMUM_RELEASE_AGE days ago" +%Y-%m-%dT%H:%M:%SZ)
 
           LATEST_VERSION=$(gh api --paginate --slurp \
@@ -69,7 +108,7 @@ jobs:
           echo "Current version: $CURRENT_VERSION"
           echo "Eligible upstream version: $LATEST_VERSION"
 
-          if [ -z "$LATEST_VERSION" ] || [ "$CURRENT_VERSION" = "$LATEST_VERSION" ]; then
+          if [[ -z "$LATEST_VERSION" || "$CURRENT_VERSION" == "$LATEST_VERSION" ]]; then
             echo "No upstream update required."
             exit 0
           fi
@@ -77,16 +116,59 @@ jobs:
           NEWEST_VERSION=$(printf '%s\n' "$CURRENT_VERSION" "$LATEST_VERSION" |
             sort -V | tail -n 1)
 
-          if [ "$NEWEST_VERSION" != "$LATEST_VERSION" ]; then
+          if [[ "$NEWEST_VERSION" != "$LATEST_VERSION" ]]; then
             echo "No upstream update required."
             exit 0
           fi
 
           echo "version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Find matching upstream tests
+        id: tests
+        if: steps.upstream.outputs.version != ''
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          git fetch --no-tags \
+            "https://github.com/$TESTS_REPOSITORY.git" \
+            refs/heads/main
+
+          TESTS_HEAD=$(git rev-parse 'FETCH_HEAD^{commit}')
+
+          COVERAGE_COMMITS=$(git log \
+            --first-parent \
+            --format=%H \
+            "$TESTS_HEAD" \
+            -- COVERED_RELEASE)
+
+          MATCHING_COMMIT=""
+
+          for COMMIT in $COVERAGE_COMMITS; do
+            if ! COVERED_RELEASE=$(git show "$COMMIT:COVERED_RELEASE" 2>/dev/null); then
+              continue
+            fi
+
+            if [[ "$COVERED_RELEASE" == "$VERSION" ]]; then
+              MATCHING_COMMIT="$COMMIT"
+              break
+            fi
+          done
+
+          if [[ -z "$MATCHING_COMMIT" ]]; then
+            echo "::notice::Matching upstream tests are not available for $VERSION."
+            echo "Deferring upstream integration."
+            exit 0
+          fi
+
+          echo "Matching release: $VERSION"
+          echo "Matching tests commit: $MATCHING_COMMIT"
+
+          echo "commit=$MATCHING_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "covered_release=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Check for existing integration
         id: integration
-        if: steps.upstream.outputs.version != ''
+        if: steps.tests.outputs.commit != ''
         env:
           GH_TOKEN: ${{ steps.create_token.outputs.token }}
           VERSION: ${{ steps.upstream.outputs.version }}
@@ -100,22 +182,23 @@ jobs:
             --json headRefName \
             --jq '[.[] | select(.headRefName | startswith("upstream/open-webui-"))] | length')
 
-          if [ "$OPEN_PRS" -gt 0 ]; then
+          if [[ "$OPEN_PRS" -gt 0 ]]; then
             echo "An upstream integration PR is already open."
             exit 0
           fi
 
-          EXISTING_BRANCH=$(git ls-remote --heads origin "refs/heads/$BRANCH")
+          EXISTING_BRANCH=$(git ls-remote \
+            --heads origin "refs/heads/$BRANCH")
 
-          if [ -n "$EXISTING_BRANCH" ]; then
+          if [[ -n "$EXISTING_BRANCH" ]]; then
             echo "::error::Integration branch already exists."
             exit 1
           fi
 
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
-      - name: Merge upstream release
-        id: upstream_merge
+      - name: Import upstream application
+        id: upstream_import
         if: steps.integration.outputs.branch != ''
         env:
           VERSION: ${{ steps.upstream.outputs.version }}
@@ -124,11 +207,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          PREVIOUS_VERSION=$(jq -er '.version' upstream.json)
-
           git fetch --no-tags \
             "https://github.com/$UPSTREAM_REPOSITORY.git" \
-            "refs/tags/$PREVIOUS_VERSION"
+            "refs/tags/$CURRENT_VERSION"
 
           PREVIOUS_COMMIT=$(git rev-parse 'FETCH_HEAD^{commit}')
 
@@ -138,85 +219,292 @@ jobs:
 
           UPSTREAM_COMMIT=$(git rev-parse 'FETCH_HEAD^{commit}')
 
-          # Compare upstream manifests before removing them from our import.
-          MANIFEST_CHANGES=$(git diff --name-only "$PREVIOUS_COMMIT" "$UPSTREAM_COMMIT" -- \
-            pyproject.toml uv.lock \
-            backend/requirements.txt backend/requirements.lock \
-            backend/requirements-slim.txt backend/requirements-slim.lock |
+          echo "Previous application commit: $PREVIOUS_COMMIT"
+          echo "New application commit: $UPSTREAM_COMMIT"
+
+          MANIFESTS=(
+            package.json
+            package-lock.json
+            .npmrc
+            pyproject.toml
+            uv.lock
+            backend/requirements.txt
+            backend/requirements.lock
+            backend/requirements-slim.txt
+            backend/requirements-slim.lock
+            Cargo.toml
+            Cargo.lock
+            rust-toolchain.toml
+            crypto/encryption/Cargo.toml
+            crypto/encryption/Cargo.lock
+            crypto/encryption/rust-toolchain.toml
+          )
+
+          MANIFEST_CHANGES=$(git diff \
+            --name-only \
+            "$PREVIOUS_COMMIT" \
+            "$UPSTREAM_COMMIT" \
+            -- "${MANIFESTS[@]}" |
             paste -sd ',' -)
 
-          echo "previous_version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
           echo "manifest_changes=${MANIFEST_CHANGES:-none}" >> "$GITHUB_OUTPUT"
-          echo "Upstream dependency manifests changed: ${MANIFEST_CHANGES:-none}"
-          git diff "$PREVIOUS_COMMIT" "$UPSTREAM_COMMIT" -- pyproject.toml
+          echo "commit=$UPSTREAM_COMMIT" >> "$GITHUB_OUTPUT"
+
+          echo "Changed application manifests: ${MANIFEST_CHANGES:-none}"
+
+          git diff \
+            --stat \
+            "$PREVIOUS_COMMIT" \
+            "$UPSTREAM_COMMIT" \
+            -- "${MANIFESTS[@]}"
 
           git switch -c "$BRANCH"
 
-          # Do not follow our manifest moves into the repository root.
-          if ! git merge --no-commit --no-ff \
-            -s ort \
-            -Xno-renames \
-            -Xsubtree="$UPSTREAM_DIRECTORY" \
-            "$UPSTREAM_COMMIT"; then
+          # Apply release-to-release changes without relying on
+          # upstream commits being ancestors of CanChat Labs.
+          APP_PATCH="$RUNNER_TEMP/openwebui.patch"
 
-            git rev-parse --verify MERGE_HEAD
+          git diff \
+            --binary \
+            --full-index \
+            --no-renames \
+            --no-ext-diff \
+            --no-textconv \
+            "$PREVIOUS_COMMIT" \
+            "$UPSTREAM_COMMIT" \
+            -- . ':(exclude,top).github/**' \
+            > "$APP_PATCH"
 
-            CONFLICTS=$(git diff --name-only --diff-filter=U)
-
-            if [ -z "$CONFLICTS" ]; then
-              echo "::error::Upstream merge failed unexpectedly."
-              exit 1
-            fi
-
-            echo "Merge conflicts detected:"
-            echo "$CONFLICTS"
+          if [[ -s "$APP_PATCH" ]]; then
+            git apply \
+              --3way \
+              --index \
+              --directory="$UPSTREAM_DIRECTORY" \
+              "$APP_PATCH"
           fi
 
-          git rev-parse --verify MERGE_HEAD
+          # Preserve CanChat's renamed upstream GitHub directory.
+          GITHUB_PATCH="$RUNNER_TEMP/openwebui-github.patch"
 
+          git diff \
+            --binary \
+            --full-index \
+            --no-renames \
+            --no-ext-diff \
+            --no-textconv \
+            --relative=.github \
+            "$PREVIOUS_COMMIT" \
+            "$UPSTREAM_COMMIT" \
+            -- .github \
+            > "$GITHUB_PATCH"
 
-      - name: Validate merge conflicts
+          if [[ -s "$GITHUB_PATCH" ]]; then
+            git apply \
+              --3way \
+              --index \
+              --directory="$UPSTREAM_DIRECTORY/github" \
+              "$GITHUB_PATCH"
+          fi
+
+      - name: Import matching upstream tests
+        id: tests_import
+        if: steps.integration.outputs.branch != ''
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+          TESTS_COMMIT: ${{ steps.tests.outputs.commit }}
+        run: |
+          # Validate that the selected test commit covers this release.
+          COVERED_RELEASE=$(git show "$TESTS_COMMIT:COVERED_RELEASE")
+
+          if [[ "$COVERED_RELEASE" != "$VERSION" ]]; then
+            echo "::error::Selected tests do not cover $VERSION."
+            exit 1
+          fi
+
+          # Prevent importing an older or divergent test history.
+          if ! git merge-base --is-ancestor \
+            "$CURRENT_TESTS_COMMIT" "$TESTS_COMMIT"; then
+            echo "::error::Selected tests do not descend from the current test commit."
+            exit 1
+          fi
+
+          # Ensure that replacing the tests will not overwrite
+          # any CanChat-specific modifications.
+          LOCAL_TESTS_TREE=$(git rev-parse "HEAD:$TESTS_DIRECTORY")
+          PREVIOUS_TESTS_TREE=$(git rev-parse "$CURRENT_TESTS_COMMIT^{tree}")
+
+          if [[ "$LOCAL_TESTS_TREE" != "$PREVIOUS_TESTS_TREE" ]]; then
+            echo "::error::Local upstream tests contain modifications."
+            echo "Review local changes before replacing the tests."
+            exit 1
+          fi
+
+          MANIFESTS=(
+            pyproject.toml
+            uv.lock
+            .python-version
+            requirements.txt
+            requirements.lock
+            package.json
+            package-lock.json
+            frontend/package.json
+            frontend/package-lock.json
+          )
+
+          MANIFEST_CHANGES=$(git diff \
+            --name-only \
+            "$CURRENT_TESTS_COMMIT" \
+            "$TESTS_COMMIT" \
+            -- "${MANIFESTS[@]}" |
+            paste -sd ',' -)
+
+          echo "manifest_changes=${MANIFEST_CHANGES:-none}" >> "$GITHUB_OUTPUT"
+
+          echo "Previous tests commit: $CURRENT_TESTS_COMMIT"
+          echo "New tests commit: $TESTS_COMMIT"
+          echo "Changed tests manifests: ${MANIFEST_CHANGES:-none}"
+
+          git diff \
+            --stat \
+            "$CURRENT_TESTS_COMMIT" \
+            "$TESTS_COMMIT" \
+            -- "${MANIFESTS[@]}"
+
+          # Replace the entire tests directory with the selected
+          # upstream Git tree, including upstream file deletions.
+          git rm -q -r -- "$TESTS_DIRECTORY"
+
+          git read-tree \
+            --prefix="$TESTS_DIRECTORY/" \
+            -u "$TESTS_COMMIT"
+
+          # Verify that the imported tree is an exact match.
+          IMPORTED_TREE=$(git write-tree --prefix="$TESTS_DIRECTORY/")
+          EXPECTED_TREE=$(git rev-parse "$TESTS_COMMIT^{tree}")
+
+          if [[ "$IMPORTED_TREE" != "$EXPECTED_TREE" ]]; then
+            echo "::error::Imported tests do not match the selected upstream tree."
+            exit 1
+          fi
+
+          echo "Upstream tests imported successfully."
+
+      - name: Validate import conflicts
         if: steps.integration.outputs.branch != ''
         run: |
           CONFLICTS=$(git diff --name-only --diff-filter=U)
 
-          if [ -n "$CONFLICTS" ]; then
-            echo "::error::Unresolved upstream merge conflicts."
+          if [[ -n "$CONFLICTS" ]]; then
+            echo "::error::Unresolved upstream import conflicts."
             echo "$CONFLICTS"
             exit 1
           fi
 
-          echo "No unresolved merge conflicts."
+          echo "No unresolved import conflicts."
 
-      - name: Validate merge scope
-        if: steps.integration.outputs.branch != ''
-        run: |
-          UNEXPECTED_FILES=$(git diff --cached \
-            --no-renames \
-            --name-only \
-            -- . ":(exclude)$UPSTREAM_DIRECTORY/**")
-
-          if [ -n "$UNEXPECTED_FILES" ]; then
-            echo "::error::Upstream merge modified files outside $UPSTREAM_DIRECTORY/"
-            echo "$UNEXPECTED_FILES"
-            exit 1
-          fi
-
-          echo "All upstream changes are within $UPSTREAM_DIRECTORY/"
-
-      - name: Update upstream version
+      - name: Validate imported application and tests
         if: steps.integration.outputs.branch != ''
         env:
           VERSION: ${{ steps.upstream.outputs.version }}
         run: |
-          jq --arg version "$VERSION" '.version = $version' \
-            upstream.json > upstream.json.tmp
+          APPLICATION_VERSION=$(jq -er '.version' \
+            "$UPSTREAM_DIRECTORY/package.json")
+
+          COVERED_RELEASE=$(cat "$TESTS_DIRECTORY/COVERED_RELEASE")
+
+          if [[ "v$APPLICATION_VERSION" != "$VERSION" ]]; then
+            echo "::error::Imported application version does not match $VERSION."
+            exit 1
+          fi
+
+          if [[ "$COVERED_RELEASE" != "$VERSION" ]]; then
+            echo "::error::Imported tests do not match $VERSION."
+            exit 1
+          fi
+
+          test -f "$UPSTREAM_DIRECTORY/backend/open_webui/main.py"
+          test -f "$TESTS_DIRECTORY/conftest.py"
+          test -f "$TESTS_DIRECTORY/pyproject.toml"
+          test -f "$TESTS_DIRECTORY/uv.lock"
+
+          test -d "$TESTS_DIRECTORY/unit"
+          test -d "$TESTS_DIRECTORY/frontend"
+          test -d "$TESTS_DIRECTORY/integration"
+          test -d "$TESTS_DIRECTORY/harness"
+
+          echo "Application and tests successfully validated."
+
+      - name: Validate import scope
+        if: steps.integration.outputs.branch != ''
+        run: |
+          UNEXPECTED_FILES=$(git diff \
+            --cached \
+            --no-renames \
+            --name-only \
+            -- . \
+            ":(exclude)$UPSTREAM_DIRECTORY/**" \
+            ":(exclude)$TESTS_DIRECTORY/**")
+
+          if [[ -n "$UNEXPECTED_FILES" ]]; then
+            echo "::error::Upstream import modified unexpected files."
+            echo "$UNEXPECTED_FILES"
+            exit 1
+          fi
+
+          echo "All changes are within the permitted upstream directories."
+
+      - name: Update upstream configuration
+        if: steps.integration.outputs.branch != ''
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+          TESTS_COMMIT: ${{ steps.tests.outputs.commit }}
+        run: |
+          jq \
+            --arg version "$VERSION" \
+            --arg commit "$TESTS_COMMIT" \
+            '
+              .version = $version |
+              .tests.covered_release = $version |
+              .tests.commit = $commit
+            ' upstream.json > upstream.json.tmp
 
           mv upstream.json.tmp upstream.json
 
           git add upstream.json
 
-          git commit -m "fix(upstream): import Open WebUI $VERSION"
+          cat upstream.json
+
+      - name: Validate final changes
+        if: steps.integration.outputs.branch != ''
+        run: |
+          UNEXPECTED_FILES=$(git diff \
+            --cached \
+            --no-renames \
+            --name-only \
+            -- . \
+            ":(exclude)$UPSTREAM_DIRECTORY/**" \
+            ":(exclude)$TESTS_DIRECTORY/**" \
+            ":(exclude)upstream.json")
+
+          if [[ -n "$UNEXPECTED_FILES" ]]; then
+            echo "::error::Unexpected files in integration commit."
+            echo "$UNEXPECTED_FILES"
+            exit 1
+          fi
+
+          if ! git diff --quiet; then
+            echo "::error::Unstaged tracked changes detected."
+            exit 1
+          fi
+
+          git diff --cached --stat
+
+      - name: Commit upstream integration
+        if: steps.integration.outputs.branch != ''
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          git commit -m "fix(upstream): import Open WebUI $VERSION and matching tests"
 
       - name: Push integration branch
         if: steps.integration.outputs.branch != ''
@@ -234,22 +522,54 @@ jobs:
           GH_TOKEN: ${{ steps.create_token.outputs.token }}
           VERSION: ${{ steps.upstream.outputs.version }}
           BRANCH: ${{ steps.integration.outputs.branch }}
-          PREVIOUS_VERSION: ${{ steps.upstream_merge.outputs.previous_version }}
-          MANIFEST_CHANGES: ${{ steps.upstream_merge.outputs.manifest_changes }}
+          TESTS_COMMIT: ${{ steps.tests.outputs.commit }}
+          APP_MANIFEST_CHANGES: ${{ steps.upstream_import.outputs.manifest_changes }}
+          TEST_MANIFEST_CHANGES: ${{ steps.tests_import.outputs.manifest_changes }}
         run: |
+          PR_BODY="$RUNNER_TEMP/upstream-pr.md"
+
+          cat > "$PR_BODY" <<EOF
+          ## Upstream integration
+
+          Imports Open WebUI $VERSION and its matching upstream test suite.
+
+          | Component | Previous | New |
+          | --- | --- | --- |
+          | Application | $CURRENT_VERSION | $VERSION |
+          | Test coverage | $CURRENT_TESTS_RELEASE | $VERSION |
+          | Tests commit | $CURRENT_TESTS_COMMIT | $TESTS_COMMIT |
+
+          ## Dependency manifest changes
+
+          **Application:** $APP_MANIFEST_CHANGES
+
+          **Tests:** $TEST_MANIFEST_CHANGES
+
+          Upstream manifests are retained for reference.
+          CanChat Labs continues to manage dependencies centrally
+          through the root manifests and lockfiles.
+
+          ## Validation checklist
+
+          - [ ] Review upstream application changes.
+          - [ ] Review upstream test changes.
+          - [ ] Reconcile centrally managed dependencies.
+          - [ ] Review backend test compatibility exclusions.
+          - [ ] Validate frontend tests and build.
+          - [ ] Validate backend unit tests.
+          - [ ] Validate container builds.
+          - [ ] Run backend integration tests.
+
+          ## Upstream references
+
+          - [Application release](https://github.com/$UPSTREAM_REPOSITORY/releases/tag/$VERSION)
+          - [Application changes](https://github.com/$UPSTREAM_REPOSITORY/compare/$CURRENT_VERSION...$VERSION)
+          - [Test changes](https://github.com/$TESTS_REPOSITORY/compare/$CURRENT_TESTS_COMMIT...$TESTS_COMMIT)
+          - [Selected tests commit](https://github.com/$TESTS_REPOSITORY/commit/$TESTS_COMMIT)
+          EOF
+
           gh pr create \
             --base main \
             --head "$BRANCH" \
-            --title "fix(upstream): import Open WebUI $VERSION" \
-            --body "Imports Open WebUI $VERSION into CanChat Labs.
-
-          Upstream Python dependency manifests have been removed.
-          CanChat Labs manages dependencies in the root pyproject.toml and uv.lock.
-
-          Changed upstream dependency manifests: $MANIFEST_CHANGES
-
-          Review upstream dependency changes and reconcile them with our root manifests before merging:
-          https://github.com/$UPSTREAM_REPOSITORY/compare/$PREVIOUS_VERSION...$VERSION
-
-          Upstream release:
-          https://github.com/$UPSTREAM_REPOSITORY/releases/tag/$VERSION"
+            --title "fix(upstream): import Open WebUI $VERSION and matching tests" \
+            --body-file "$PR_BODY"
