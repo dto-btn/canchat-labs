@@ -49,6 +49,12 @@
   ],
   "packageRules": [
     {
+      "description": "Preserve Open WebUI compatibility with Svelte Flow 0.x",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@xyflow/svelte"],
+      "allowedVersions": "<1.0.0"
+    },
+    {
       "description": "Preserve Open WebUI compatibility until upstream supports SvelteKit 3",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@sveltejs/kit"],
