@@ -49,6 +49,30 @@
   ],
   "packageRules": [
     {
+      "description": "Preserve Open WebUI compatibility until upstream supports SvelteKit 3",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/kit"],
+      "allowedVersions": "<3.0.0"
+    },
+    {
+      "description": "Preserve SvelteKit 2 adapter compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/adapter-auto"],
+      "allowedVersions": "<8.0.0"
+    },
+    {
+      "description": "Preserve SvelteKit 2 node and static adapter compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/adapter-node"],
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "description": "Preserve SvelteKit 2 static adapter compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/adapter-static"],
+      "allowedVersions": "<4.0.0"
+    },
+    {
       "description": "Prevent automatic Node.js and npm major upgrades",
       "matchManagers": ["npm"],
       "matchDepTypes": ["engines"],
