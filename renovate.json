@@ -49,6 +49,18 @@
   ],
   "packageRules": [
     {
+      "description": "Preserve getrandom 0.2 WASM feature compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["getrandom"],
+      "allowedVersions": "<0.3.0"
+    },
+    {
+      "description": "Preserve SHA2 fingerprint formatting compatibility with Open WebUI",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["sha2"],
+      "allowedVersions": "<0.11.0"
+    },
+    {
       "description": "Preserve getrandom 0.2 WebAssembly feature compatibility",
       "matchManagers": ["cargo"],
       "matchPackageNames": ["getrandom"],
