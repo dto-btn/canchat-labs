@@ -10,6 +10,7 @@ on:
       - "openwebui-tests/frontend/**"
       - "openwebui-tests/COVERED_RELEASE"
       - "upstream.json"
+      - "vitest.config.ts"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -74,6 +75,8 @@ jobs:
 
       - name: Link application dependencies
         working-directory: .
+        # Upstream build scripts require relative node_modules paths.
+        # Link centrally managed dependencies without modifying upstream source.
         run: ln -s ../node_modules openwebui/node_modules
 
       - name: Verify frontend tooling
@@ -88,22 +91,13 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE/node_modules/.bin/svelte-kit" sync
 
-      - name: Run native frontend unit tests with coverage
+      - name: Run frontend tests with combined coverage
+        # Requires the centrally managed root vitest.config.ts.
+        # Executes native and external tests with shared coverage.
         run: |
           "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
-            --coverage \
-            --coverage.include="src/**/*.{js,ts,svelte}" \
-            --coverage.reporter=text \
-            --coverage.reporter=json \
-            --coverage.reporter=json-summary \
-            --coverage.reporter=html \
-            --coverage.reportOnFailure
-
-      - name: Run external frontend unit tests
-        working-directory: openwebui-tests/frontend
-        run: |
-          "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
-            --config vitest.config.ts
+            --config "$GITHUB_WORKSPACE/vitest.config.ts" \
+            --coverage
 
       - name: Build frontend
         run: npm run build
@@ -114,9 +108,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-coverage
-          path: openwebui/coverage/
+          path: coverage/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
 
   coverage-report:
     name: Publish Frontend Coverage
