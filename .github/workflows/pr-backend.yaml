@@ -97,10 +97,18 @@ jobs:
 
       - name: Prepare test environment
         run: |
+          DATA_DIR="$RUNNER_TEMP/owui-data"
+          STATIC_DIR="$RUNNER_TEMP/owui-static"
+
           mkdir -p "$DATA_DIR"
           mkdir -p "$STATIC_DIR"
           mkdir -p "$OWUI_TEST_COVERAGE_DIR"
           mkdir -p backend-test-results
+
+          {
+            echo "DATA_DIR=$DATA_DIR"
+            echo "STATIC_DIR=$STATIC_DIR"
+          } >> "$GITHUB_ENV"
 
       - name: Run backend unit tests with coverage
         working-directory: openwebui-tests
