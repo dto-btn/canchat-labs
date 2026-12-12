@@ -28,7 +28,7 @@
     "pyodide:fetch": "node scripts/prepare-pyodide.js"
   },
   "devDependencies": {
-    "@sveltejs/adapter-auto": "3.3.1",
+    "@sveltejs/adapter-auto": "7.0.1",
     "@sveltejs/adapter-static": "3.0.11",
     "@sveltejs/kit": "^2.5.27",
     "@sveltejs/vite-plugin-svelte": "5.1.1",
@@ -76,7 +76,7 @@
     "@pixiv/three-vrm": "3.5.5",
     "@pixiv/three-vrm-animation": "3.5.5",
     "@pyscript/core": "0.7.31",
-    "@sveltejs/adapter-node": "2.1.2",
+    "@sveltejs/adapter-node": "5.5.8",
     "@sveltejs/svelte-virtual-list": "3.0.1",
     "@tiptap/core": "3.35.0",
     "@tiptap/extension-bubble-menu": "3.35.0",
