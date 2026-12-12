@@ -1,4 +1,9 @@
 {
   "repository": "open-webui/open-webui",
-  "version": "v0.13.4"
+  "version": "v0.13.4",
+  "commit": "0666e59d26a4d056e0bacee41742486badd71cf8",
+  "regression": {
+    "repository": "open-webui/tests",
+    "commit": "afcc5e1220311fc00e02da33121f72996bfdc80e"
+  }
 }

@@ -1,4 +1,5 @@
-name: Backend CI Tests
+---
+name: Backend CI Validation
 
 on:
   pull_request:
@@ -24,7 +25,7 @@ concurrency:
 
 defaults:
   run:
-    working-directory: openwebui
+    shell: bash
 
 jobs:
   backend:
@@ -49,15 +50,18 @@ jobs:
           version-file: pyproject.toml
 
       - name: Validate uv lockfile
-        run: uv lock --project .. --check
+        run: uv lock --project . --check
 
       - name: Verify Python formatting
-        run: uv run --project .. --locked --only-dev ruff format --check .
+        run: |
+          uv run --project . --locked --only-dev \
+            ruff format --check openwebui/backend
 
       - name: Detect Python logic errors
-        run: >
-          uv run --project .. --locked --only-dev ruff check
-          --select=F
-          --ignore=F401,F403,F405,F541,F811,F841
-          --output-format=github
-          .
+        run: |
+          uv run --project . --locked --only-dev \
+            ruff check \
+            --select=F \
+            --ignore=F401,F403,F405,F541,F811,F841 \
+            --output-format=github \
+            openwebui/backend

@@ -1,3 +1,4 @@
+---
 name: OpenWebUI Release Sync
 
 on:
@@ -14,6 +15,8 @@ concurrency:
 env:
   UPSTREAM_REPOSITORY: open-webui/open-webui
   UPSTREAM_DIRECTORY: openwebui
+  REGRESSION_REPOSITORY: open-webui/tests
+  REGRESSION_WORKFLOW: .github/workflows/pr-regression.yaml
   MINIMUM_RELEASE_AGE: 14
 
 defaults:
@@ -114,40 +117,129 @@ jobs:
 
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
-      - name: Merge upstream release
-        id: upstream_merge
+      - name: Resolve upstream release
+        id: upstream_source
         if: steps.integration.outputs.branch != ''
         env:
           VERSION: ${{ steps.upstream.outputs.version }}
-          BRANCH: ${{ steps.integration.outputs.branch }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           PREVIOUS_VERSION=$(jq -er '.version' upstream.json)
+          PREVIOUS_COMMIT=$(jq -er '.commit' upstream.json)
 
-          git fetch --no-tags \
-            "https://github.com/$UPSTREAM_REPOSITORY.git" \
-            "refs/tags/$PREVIOUS_VERSION"
+          if [[ ! "$PREVIOUS_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid recorded upstream commit."
+            exit 1
+          fi
 
-          PREVIOUS_COMMIT=$(git rev-parse 'FETCH_HEAD^{commit}')
+          # Retrieve the previously recorded immutable commit if necessary.
+          if ! git cat-file -e "$PREVIOUS_COMMIT^{commit}" 2>/dev/null; then
+            git fetch --no-tags \
+              "https://github.com/$UPSTREAM_REPOSITORY.git" \
+              "$PREVIOUS_COMMIT"
+          fi
 
+          git cat-file -e "$PREVIOUS_COMMIT^{commit}"
+
+          # Resolve the selected release tag to its immutable commit.
           git fetch --no-tags \
             "https://github.com/$UPSTREAM_REPOSITORY.git" \
             "refs/tags/$VERSION"
 
           UPSTREAM_COMMIT=$(git rev-parse 'FETCH_HEAD^{commit}')
 
-          # Compare upstream manifests before removing them from our import.
+          RELEASE_TIMESTAMP=$(date -u \
+            -d "$(git show -s --format=%cI "$UPSTREAM_COMMIT")" \
+            +%Y-%m-%dT%H:%M:%SZ)
+
+          echo "previous_version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+          echo "previous_commit=$PREVIOUS_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "commit=$UPSTREAM_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$RELEASE_TIMESTAMP" >> "$GITHUB_OUTPUT"
+
+          echo "Previous version: $PREVIOUS_VERSION"
+          echo "Previous commit: $PREVIOUS_COMMIT"
+          echo "Upstream version: $VERSION"
+          echo "Upstream commit: $UPSTREAM_COMMIT"
+          echo "Upstream commit timestamp: $RELEASE_TIMESTAMP"
+
+      - name: Resolve regression test commit
+        id: regression
+        if: steps.integration.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ steps.create_token.outputs.token }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          PREVIOUS_REGRESSION_COMMIT=$(jq -er '.regression.commit' upstream.json)
+
+          if [[ ! "$PREVIOUS_REGRESSION_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid recorded regression commit."
+            exit 1
+          fi
+
+          # Find the newest marker change that explicitly covers this release.
+          CANDIDATES=$(gh api --method GET --paginate \
+            "repos/$REGRESSION_REPOSITORY/commits" \
+            -f sha=main \
+            -f path=COVERED_RELEASE \
+            -F per_page=100 \
+            --jq '.[].sha')
+
+          REGRESSION_COMMIT=""
+
+          while IFS= read -r COMMIT; do
+            if [ -z "$COMMIT" ]; then
+              continue
+            fi
+
+            if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Invalid regression candidate commit."
+              exit 1
+            fi
+
+            COVERED_RELEASE=$(gh api --method GET \
+              "repos/$REGRESSION_REPOSITORY/contents/COVERED_RELEASE" \
+              -f ref="$COMMIT" \
+              --jq '.content' | base64 --decode)
+
+            if [ "$COVERED_RELEASE" = "$VERSION" ]; then
+              REGRESSION_COMMIT="$COMMIT"
+              break
+            fi
+          done <<< "$CANDIDATES"
+
+          if [[ ! "$REGRESSION_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::No regression coverage marker found for $VERSION."
+            exit 1
+          fi
+
+          echo "commit=$REGRESSION_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "previous_commit=$PREVIOUS_REGRESSION_COMMIT" >> "$GITHUB_OUTPUT"
+
+          echo "Covered release: $VERSION"
+          echo "Previous regression commit: $PREVIOUS_REGRESSION_COMMIT"
+          echo "Selected regression commit: $REGRESSION_COMMIT"
+
+      - name: Merge upstream release
+        id: upstream_merge
+        if: steps.integration.outputs.branch != ''
+        env:
+          BRANCH: ${{ steps.integration.outputs.branch }}
+          PREVIOUS_COMMIT: ${{ steps.upstream_source.outputs.previous_commit }}
+          UPSTREAM_COMMIT: ${{ steps.upstream_source.outputs.commit }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Compare upstream dependency manifests.
           MANIFEST_CHANGES=$(git diff --name-only "$PREVIOUS_COMMIT" "$UPSTREAM_COMMIT" -- \
             pyproject.toml uv.lock \
             backend/requirements.txt backend/requirements.lock \
             backend/requirements-slim.txt backend/requirements-slim.lock |
             paste -sd ',' -)
 
-          echo "previous_version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
           echo "manifest_changes=${MANIFEST_CHANGES:-none}" >> "$GITHUB_OUTPUT"
           echo "Upstream dependency manifests changed: ${MANIFEST_CHANGES:-none}"
+
           git diff "$PREVIOUS_COMMIT" "$UPSTREAM_COMMIT" -- pyproject.toml
 
           git switch -c "$BRANCH"
@@ -173,7 +265,6 @@ jobs:
           fi
 
           git rev-parse --verify MERGE_HEAD
-
 
       - name: Validate merge conflicts
         if: steps.integration.outputs.branch != ''
@@ -204,17 +295,90 @@ jobs:
 
           echo "All upstream changes are within $UPSTREAM_DIRECTORY/"
 
+      - name: Update regression workflow
+        if: steps.integration.outputs.branch != ''
+        env:
+          REGRESSION_COMMIT: ${{ steps.regression.outputs.commit }}
+          PREVIOUS_REGRESSION_COMMIT: ${{ steps.regression.outputs.previous_commit }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path(os.environ["REGRESSION_WORKFLOW"])
+          repository = re.escape(os.environ["REGRESSION_REPOSITORY"])
+          previous = os.environ["PREVIOUS_REGRESSION_COMMIT"]
+          replacement = os.environ["REGRESSION_COMMIT"]
+
+          content = path.read_text()
+
+          pattern = (
+              rf"(?m)^([ ]+repository: {repository}\n"
+              rf"[ ]+ref: )([0-9a-f]{{40}})$"
+          )
+
+          matches = list(re.finditer(pattern, content))
+
+          if len(matches) != 1:
+              raise SystemExit(
+                  "Expected exactly one pinned regression checkout."
+              )
+
+          if matches[0].group(2) != previous:
+              raise SystemExit(
+                  "Regression workflow ref does not match upstream.json."
+              )
+
+          updated = re.sub(
+              pattern,
+              lambda match: match.group(1) + replacement,
+              content,
+          )
+
+          path.write_text(updated)
+
+          print(f"Updated {path}")
+          print(f"Previous regression commit: {previous}")
+          print(f"New regression commit: {replacement}")
+          PY
+
+          git diff -- "$REGRESSION_WORKFLOW"
+          git add "$REGRESSION_WORKFLOW"
+
       - name: Update upstream version
         if: steps.integration.outputs.branch != ''
         env:
           VERSION: ${{ steps.upstream.outputs.version }}
+          UPSTREAM_COMMIT: ${{ steps.upstream_source.outputs.commit }}
+          REGRESSION_COMMIT: ${{ steps.regression.outputs.commit }}
         run: |
-          jq --arg version "$VERSION" '.version = $version' \
-            upstream.json > upstream.json.tmp
+          jq \
+            --arg version "$VERSION" \
+            --arg commit "$UPSTREAM_COMMIT" \
+            --arg regression_repository "$REGRESSION_REPOSITORY" \
+            --arg regression_commit "$REGRESSION_COMMIT" \
+            '
+              .version = $version |
+              .commit = $commit |
+              .regression = {
+                repository: $regression_repository,
+                commit: $regression_commit
+              }
+            ' upstream.json > upstream.json.tmp
 
           mv upstream.json.tmp upstream.json
 
+          cat upstream.json
+
           git add upstream.json
+
+      - name: Commit upstream integration
+        if: steps.integration.outputs.branch != ''
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          git diff --cached --stat
 
           git commit -m "fix(upstream): import Open WebUI $VERSION"
 
@@ -234,7 +398,12 @@ jobs:
           GH_TOKEN: ${{ steps.create_token.outputs.token }}
           VERSION: ${{ steps.upstream.outputs.version }}
           BRANCH: ${{ steps.integration.outputs.branch }}
-          PREVIOUS_VERSION: ${{ steps.upstream_merge.outputs.previous_version }}
+          PREVIOUS_VERSION: ${{ steps.upstream_source.outputs.previous_version }}
+          PREVIOUS_COMMIT: ${{ steps.upstream_source.outputs.previous_commit }}
+          UPSTREAM_COMMIT: ${{ steps.upstream_source.outputs.commit }}
+          RELEASE_TIMESTAMP: ${{ steps.upstream_source.outputs.timestamp }}
+          PREVIOUS_REGRESSION_COMMIT: ${{ steps.regression.outputs.previous_commit }}
+          REGRESSION_COMMIT: ${{ steps.regression.outputs.commit }}
           MANIFEST_CHANGES: ${{ steps.upstream_merge.outputs.manifest_changes }}
         run: |
           gh pr create \
@@ -243,13 +412,37 @@ jobs:
             --title "fix(upstream): import Open WebUI $VERSION" \
             --body "Imports Open WebUI $VERSION into CanChat Labs.
 
-          Upstream Python dependency manifests have been removed.
-          CanChat Labs manages dependencies in the root pyproject.toml and uv.lock.
+          ## Upstream source
+
+          - Previous version: $PREVIOUS_VERSION
+          - New version: $VERSION
+          - Previous commit: $PREVIOUS_COMMIT
+          - New commit: $UPSTREAM_COMMIT
+          - Release commit timestamp: $RELEASE_TIMESTAMP
+
+          ## Regression tests
+
+          The regression suite is pinned to the newest COVERED_RELEASE
+          marker commit that explicitly identifies $VERSION.
+          Backend and frontend regression jobs use the same pinned suite.
+
+          - Previous regression commit: $PREVIOUS_REGRESSION_COMMIT
+          - New regression commit: $REGRESSION_COMMIT
+
+          https://github.com/$REGRESSION_REPOSITORY/compare/$PREVIOUS_REGRESSION_COMMIT...$REGRESSION_COMMIT
+
+          ## Dependency manifests
+
+          CanChat Labs manages dependencies in the root pyproject.toml
+          and uv.lock.
 
           Changed upstream dependency manifests: $MANIFEST_CHANGES
 
-          Review upstream dependency changes and reconcile them with our root manifests before merging:
-          https://github.com/$UPSTREAM_REPOSITORY/compare/$PREVIOUS_VERSION...$VERSION
+          Review upstream dependency changes and reconcile them with
+          our root manifests before merging:
 
-          Upstream release:
+          https://github.com/$UPSTREAM_REPOSITORY/compare/$PREVIOUS_COMMIT...$UPSTREAM_COMMIT
+
+          ## Upstream release
+
           https://github.com/$UPSTREAM_REPOSITORY/releases/tag/$VERSION"

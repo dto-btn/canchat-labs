@@ -1,3 +1,4 @@
+---
 name: Frontend CI Tests
 
 on:
@@ -6,6 +7,7 @@ on:
       - main
     paths:
       - "openwebui/**"
+      - "upstream.json"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -27,7 +29,7 @@ env:
 
 defaults:
   run:
-    working-directory: openwebui
+    shell: bash
 
 jobs:
   frontend:
@@ -59,14 +61,20 @@ jobs:
           | # zizmor: ignore[adhoc-packages] Bootstrap pinned npm from package.json
           npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
 
-      - name: Install dependencies
+      - name: Install locked application dependencies
         run: npm ci
 
-      - name: Run frontend unit tests with coverage
+      - name: Prepare Open WebUI frontend
+        working-directory: openwebui
         run: |
-          npx --no-install vitest run \
+          ln -s ../node_modules node_modules
+          ./node_modules/.bin/svelte-kit sync
+
+      - name: Run frontend unit tests with coverage
+        working-directory: openwebui
+        run: |
+          ./node_modules/.bin/vitest run \
             --coverage \
-            --coverage.all \
             --coverage.include="src/**/*.{js,ts,svelte}" \
             --coverage.reporter=text \
             --coverage.reporter=json \
@@ -75,6 +83,7 @@ jobs:
             --coverage.reportOnFailure
 
       - name: Build frontend
+        working-directory: openwebui
         run: npm run build
 
       - name: Upload coverage reports
@@ -84,6 +93,110 @@ jobs:
         with:
           name: frontend-coverage
           path: openwebui/coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+  frontend-regression:
+    name: Upstream Frontend Regression Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read regression version
+        id: regression
+        run: |
+          REPOSITORY=$(jq -er '.regression.repository' upstream.json)
+          COMMIT=$(jq -er '.regression.commit' upstream.json)
+          VERSION=$(jq -er '.version' upstream.json)
+
+          if [ "$REPOSITORY" != "open-webui/tests" ]; then
+            echo "::error::Unexpected regression repository."
+            exit 1
+          fi
+
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid regression commit."
+            exit 1
+          fi
+
+          echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+
+          echo "Open WebUI version: $VERSION"
+          echo "Regression repository: $REPOSITORY"
+          echo "Regression commit: $COMMIT"
+
+      - name: Checkout upstream test suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.regression.outputs.repository }}
+          ref: ${{ steps.regression.outputs.commit }}
+          path: regression-tests
+          persist-credentials: false
+
+      - name: Validate upstream regression version
+        run: |
+          EXPECTED_COMMIT=$(jq -er '.regression.commit' upstream.json)
+          ACTUAL_COMMIT=$(git -C regression-tests rev-parse HEAD)
+
+          if [ "$EXPECTED_COMMIT" != "$ACTUAL_COMMIT" ]; then
+            echo "::error::Regression commit does not match upstream.json."
+            exit 1
+          fi
+
+          echo "Regression commit successfully validated."
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            regression-tests/frontend/package-lock.json
+
+      - name: Set up npm
+        run:
+          | # zizmor: ignore[adhoc-packages] Bootstrap pinned npm from package.json
+          npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
+
+      - name: Install locked application dependencies
+        run: npm ci
+
+      - name: Prepare Open WebUI frontend
+        working-directory: openwebui
+        run: |
+          ln -s ../node_modules node_modules
+          ./node_modules/.bin/svelte-kit sync
+
+      - name: Install locked regression test dependencies
+        working-directory: regression-tests/frontend
+        run: npm ci
+
+      - name: Run upstream frontend regression tests
+        working-directory: regression-tests/frontend
+        env:
+          OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
+        run: |
+          npm test -- \
+            --reporter=default \
+            --reporter=junit \
+            --outputFile=results.xml
+
+      - name: Upload regression test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-regression-results
+          path: regression-tests/frontend/results.xml
           if-no-files-found: warn
           retention-days: 14
 

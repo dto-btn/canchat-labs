@@ -1,3 +1,4 @@
+---
 name: Regression CI Tests
 
 on:
@@ -6,6 +7,7 @@ on:
       - main
     paths:
       - "openwebui/**"
+      - "upstream.json"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -41,6 +43,35 @@ jobs:
           ref: afcc5e1220311fc00e02da33121f72996bfdc80e
           path: regression-tests
           persist-credentials: false
+
+      - name: Validate upstream regression version
+        run: |
+          EXPECTED_REPOSITORY=$(jq -er '.regression.repository' upstream.json)
+          EXPECTED_COMMIT=$(jq -er '.regression.commit' upstream.json)
+          UPSTREAM_VERSION=$(jq -er '.version' upstream.json)
+
+          ACTUAL_COMMIT=$(git -C regression-tests rev-parse HEAD)
+
+          if [ "$EXPECTED_REPOSITORY" != "open-webui/tests" ]; then
+            echo "::error::Unexpected regression repository."
+            exit 1
+          fi
+
+          if [[ ! "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid regression commit in upstream.json."
+            exit 1
+          fi
+
+          echo "Open WebUI version: $UPSTREAM_VERSION"
+          echo "Expected regression commit: $EXPECTED_COMMIT"
+          echo "Actual regression commit: $ACTUAL_COMMIT"
+
+          if [ "$EXPECTED_COMMIT" != "$ACTUAL_COMMIT" ]; then
+            echo "::error::Regression commit does not match upstream.json."
+            exit 1
+          fi
+
+          echo "Regression commit successfully validated."
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
