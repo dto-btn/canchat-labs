@@ -15,6 +15,13 @@
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
+    "openwebui-tests/pyproject.toml",
+    "openwebui-tests/harness/open_terminal_full.Dockerfile",
+    "openwebui-tests/.github/**",
+    "openwebui-tests/frontend/package.json",
+    "openwebui-tests/frontend/package-lock.json",
+    "openwebui-tests/pyproject.toml",
+    "openwebui-tests/.python-version",
     "openwebui/package.json",
     "openwebui/package-lock.json",
     "openwebui/backend/requirements*.txt",
