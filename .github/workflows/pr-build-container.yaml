@@ -36,6 +36,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+
+          - variant: cuda
+            target: debug
+            dockerfile: containers/cuda/Dockerfile
+            stage: debug
+
+          - variant: cuda
+            target: runtime
+            dockerfile: containers/cuda/Dockerfile
+            stage: runtime
+
           - variant: cpu
             target: debug
             dockerfile: containers/cpu/Dockerfile
