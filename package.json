@@ -168,6 +168,7 @@
     "vega": "6.4.0",
     "vega-lite": "6.5.0",
     "vite-plugin-static-copy": "4.1.1",
+    "ws": "8.23.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "y-prosemirror": "1.3.7",
     "y-protocols": "1.0.7",
