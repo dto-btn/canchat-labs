@@ -49,6 +49,24 @@
   ],
   "packageRules": [
     {
+      "description": "Preserve getrandom 0.2 WebAssembly feature compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["getrandom"],
+      "allowedVersions": "<0.3.0"
+    },
+    {
+      "description": "Preserve Rust Base64 API compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["base64"],
+      "allowedVersions": "<0.23.0"
+    },
+    {
+      "description": "Preserve Rust SHA2 API compatibility",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["sha2"],
+      "allowedVersions": "<0.11.0"
+    },
+    {
       "description": "Preserve Vite 6 compatibility",
       "matchManagers": ["npm"],
       "matchPackageNames": ["vite"],
