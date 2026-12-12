@@ -1,3 +1,4 @@
+---
 name: Frontend CI Tests
 
 on:
@@ -6,6 +7,9 @@ on:
       - main
     paths:
       - "openwebui/**"
+      - "openwebui-tests/frontend/**"
+      - "openwebui-tests/COVERED_RELEASE"
+      - "upstream.json"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -24,9 +28,11 @@ concurrency:
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
   CYPRESS_INSTALL_BINARY: "0"
+  OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
 
 defaults:
   run:
+    shell: bash
     working-directory: openwebui
 
 jobs:
@@ -55,24 +61,48 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Set up npm
+        working-directory: .
         run:
           | # zizmor: ignore[adhoc-packages] Bootstrap pinned npm from package.json
-          npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
+          npm install -g --ignore-scripts "npm@$(node -p "require('./package.json').engines.npm")"
+          node --version
+          npm --version
 
-      - name: Install dependencies
+      - name: Install centrally managed dependencies
+        working-directory: .
         run: npm ci
 
-      - name: Run frontend unit tests with coverage
+      - name: Link application dependencies
+        working-directory: .
+        run: ln -s ../node_modules openwebui/node_modules
+
+      - name: Verify frontend tooling
+        working-directory: .
         run: |
-          npx --no-install vitest run \
+          node --version
+          npm --version
+          ./node_modules/.bin/vitest --version
+          npm list vitest @vitest/coverage-v8 --depth=0
+
+      - name: Synchronize SvelteKit
+        run: "$GITHUB_WORKSPACE/node_modules/.bin/svelte-kit" sync
+
+      - name: Run native frontend unit tests with coverage
+        run: |
+          "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
             --coverage \
-            --coverage.all \
             --coverage.include="src/**/*.{js,ts,svelte}" \
             --coverage.reporter=text \
             --coverage.reporter=json \
             --coverage.reporter=json-summary \
             --coverage.reporter=html \
             --coverage.reportOnFailure
+
+      - name: Run external frontend unit tests
+        working-directory: openwebui-tests/frontend
+        run: |
+          "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
+            --config vitest.config.ts
 
       - name: Build frontend
         run: npm run build
