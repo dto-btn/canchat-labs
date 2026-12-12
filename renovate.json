@@ -49,6 +49,12 @@
   ],
   "packageRules": [
     {
+      "description": "Preserve python-dateutil compatibility with boto3 and botocore",
+      "matchManagers": ["pep621"],
+      "matchPackageNames": ["python-dateutil"],
+      "allowedVersions": "<3.0.0"
+    },
+    {
       "description": "Preserve getrandom 0.2 WASM feature compatibility",
       "matchManagers": ["cargo"],
       "matchPackageNames": ["getrandom"],
