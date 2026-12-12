@@ -161,7 +161,6 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            regression-tests/frontend/package-lock.json
 
       - name: Set up npm
         run:
