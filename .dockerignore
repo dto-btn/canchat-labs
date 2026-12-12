@@ -24,3 +24,10 @@ openwebui/pyproject.toml
 openwebui/uv.lock
 openwebui/backend/requirements*.txt
 openwebui/backend/requirements*.lock
+
+# Ignore unmanaged upstream frontend configuration
+openwebui/vite.config.ts
+openwebui/svelte.config.js
+
+# Ignore local build workspace
+.build/

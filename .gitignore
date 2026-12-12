@@ -10,3 +10,6 @@
 
 # Local development
 /.dev-data/
+
+# Temporary build workspace
+/.build/

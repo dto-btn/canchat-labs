@@ -18,6 +18,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/pr-frontend.yaml"
+      - "vite.config.ts"
   workflow_dispatch:
 
 permissions: {}
@@ -29,12 +30,12 @@ concurrency:
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
   CYPRESS_INSTALL_BINARY: "0"
-  OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
+  OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/.build/openwebui/backend
 
 defaults:
   run:
     shell: bash
-    working-directory: openwebui
+    working-directory: .build/openwebui
 
 jobs:
   frontend:
@@ -73,11 +74,30 @@ jobs:
         working-directory: .
         run: npm ci
 
-      - name: Link application dependencies
+      - name: Prepare frontend build workspace
         working-directory: .
-        # Upstream build scripts require relative node_modules paths.
-        # Link centrally managed dependencies without modifying upstream source.
-        run: ln -s ../node_modules openwebui/node_modules
+        run: |
+          mkdir -p .build/openwebui
+          mkdir -p .build/openwebui-tests
+
+          rsync -a \
+            --exclude='node_modules/' \
+            --exclude='/.svelte-kit/' \
+            --exclude='/build/' \
+            openwebui/ .build/openwebui/
+
+          rsync -a \
+            --exclude='node_modules/' \
+            openwebui-tests/ .build/openwebui-tests/
+
+          cp package.json vitest.config.ts .build/
+
+          cp package.json vite.config.ts .build/openwebui/
+
+          rm -f .build/openwebui/svelte.config.js
+
+          ln -s ../node_modules .build/node_modules
+          ln -s ../node_modules .build/openwebui/node_modules
 
       - name: Verify frontend tooling
         working-directory: .
@@ -92,11 +112,9 @@ jobs:
           "$GITHUB_WORKSPACE/node_modules/.bin/svelte-kit" sync
 
       - name: Run frontend tests with combined coverage
-        # Requires the centrally managed root vitest.config.ts.
-        # Executes native and external tests with shared coverage.
         run: |
           "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
-            --config "$GITHUB_WORKSPACE/vitest.config.ts" \
+            --config "$GITHUB_WORKSPACE/.build/vitest.config.ts" \
             --coverage
 
       - name: Build frontend
@@ -108,7 +126,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-coverage
-          path: coverage/
+          path: .build/coverage/
           if-no-files-found: warn
           retention-days: 7
 
