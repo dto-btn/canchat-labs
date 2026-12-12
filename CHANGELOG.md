@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.1](https://github.com/dto-btn/canchat-labs/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update cloud integrations ([#195](https://github.com/dto-btn/canchat-labs/issues/195)) ([69f725e](https://github.com/dto-btn/canchat-labs/commit/69f725e05f94421ae0e86e4f913679ad99114873))
+* **deps:** update document processing ([#198](https://github.com/dto-btn/canchat-labs/issues/198)) ([4bf97b3](https://github.com/dto-btn/canchat-labs/commit/4bf97b39f7c67794293d2fa765638aa2ec5a0c9f))
+* **deps:** update machine learning ([#200](https://github.com/dto-btn/canchat-labs/issues/200)) ([a8fbcb3](https://github.com/dto-btn/canchat-labs/commit/a8fbcb33fb239b9d1c5c13e67086d053990d7df6))
+* **deps:** update rich text and code editors ([#203](https://github.com/dto-btn/canchat-labs/issues/203)) ([8df6836](https://github.com/dto-btn/canchat-labs/commit/8df6836ba0ef4c3633915f4e8deb3bd6d2ad80ad))
+* **deps:** update rust dependencies ([#121](https://github.com/dto-btn/canchat-labs/issues/121)) ([051bf70](https://github.com/dto-btn/canchat-labs/commit/051bf7036609fd01c4aa313eced9cd437191b41f))
+* **deps:** update svelte and vite tooling (major) ([#190](https://github.com/dto-btn/canchat-labs/issues/190)) ([6642ddd](https://github.com/dto-btn/canchat-labs/commit/6642ddda80d74196a6e382dc4a5a64842ede4121))
+
+
+### Maintenance
+
+* **deps:** pin dependencies ([#191](https://github.com/dto-btn/canchat-labs/issues/191)) ([65f7874](https://github.com/dto-btn/canchat-labs/commit/65f787406680eca2774946b5245fb7ed7b53d764))
+* **deps:** update dependency pytest to v9 [security] ([#185](https://github.com/dto-btn/canchat-labs/issues/185)) ([44604c9](https://github.com/dto-btn/canchat-labs/commit/44604c973c6c17844811bad33fcc4c6bf191953b))
+* **deps:** update renovatebot/github-action action to v48 ([#174](https://github.com/dto-btn/canchat-labs/issues/174)) ([1e0b1b7](https://github.com/dto-btn/canchat-labs/commit/1e0b1b7017f0c6d5d3e27954d1e9e0a203003a4d))
+* **deps:** update rust to v1.100.1 ([#193](https://github.com/dto-btn/canchat-labs/issues/193)) ([b0df9d8](https://github.com/dto-btn/canchat-labs/commit/b0df9d89f79d0d2e5227b0420068229a291b6da1))
+
 ## [0.2.0](https://github.com/dto-btn/canchat-labs/compare/v0.1.9...v0.2.0) (2026-12-12)
 
 
