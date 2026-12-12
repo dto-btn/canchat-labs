@@ -1,3 +1,4 @@
+---
 name: Backend CI Tests
 
 on:
@@ -6,6 +7,12 @@ on:
       - main
     paths:
       - "openwebui/**"
+      - "openwebui-tests/unit/**"
+      - "openwebui-tests/harness/**"
+      - "openwebui-tests/conftest.py"
+      - "openwebui-tests/pyproject.toml"
+      - "openwebui-tests/COVERED_RELEASE"
+      - "upstream.json"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -22,15 +29,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
+  DATA_DIR: ${{ runner.temp }}/owui-data
+  STATIC_DIR: ${{ runner.temp }}/owui-static
+  WEBUI_SECRET_KEY: ci-backend-test-key
+  OWUI_TEST_COVERAGE: "1"
+  OWUI_TEST_COVERAGE_DIR: ${{ github.workspace }}/backend-coverage
+
 defaults:
   run:
-    working-directory: openwebui
+    shell: bash
+    working-directory: .
 
 jobs:
   backend:
     name: Backend Validation
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -49,15 +65,94 @@ jobs:
           version-file: pyproject.toml
 
       - name: Validate uv lockfile
-        run: uv lock --project .. --check
+        run: uv lock --locked --check
 
       - name: Verify Python formatting
-        run: uv run --project .. --locked --only-dev ruff format --check .
+        run: |
+          uv run --locked --only-dev \
+            ruff format --check openwebui
 
       - name: Detect Python logic errors
         run: >
-          uv run --project .. --locked --only-dev ruff check
+          uv run --locked --only-dev ruff check
           --select=F
           --ignore=F401,F403,F405,F541,F811,F841
           --output-format=github
-          .
+          openwebui
+
+      - name: Install centrally managed backend dependencies
+        run: >
+          uv sync
+          --locked
+          --no-install-project
+          --extra cpu
+          --extra full
+          --group backend-test
+
+      - name: Verify backend tooling
+        run: |
+          .venv/bin/python --version
+          uv --version
+          .venv/bin/python -m pytest --version
+          .venv/bin/python -m coverage --version
+          uv pip check --python .venv/bin/python
+
+      - name: Prepare test environment
+        run: |
+          mkdir -p "$DATA_DIR"
+          mkdir -p "$STATIC_DIR"
+          mkdir -p "$OWUI_TEST_COVERAGE_DIR"
+          mkdir -p backend-test-results
+
+      - name: Run backend unit tests with coverage
+        working-directory: openwebui-tests
+        run: |
+          "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest unit \
+            -q \
+            --ignore=unit/frontend \
+            --ignore=unit/config/test_dependency_manifests.py \
+            --deselect=unit/deps/test_av.py::test_version_is_pinned_major \
+            --junitxml="$GITHUB_WORKSPACE/backend-test-results/junit.xml" \
+            --html="$GITHUB_WORKSPACE/backend-test-results/report.html" \
+            --self-contained-html
+
+      - name: Publish backend coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f backend-coverage/coverage.json ]]; then
+            .venv/bin/python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+
+          with open("backend-coverage/coverage.json") as f:
+              totals = json.load(f)["totals"]
+
+          print("## Backend Code Coverage")
+          print()
+          print("| Metric | Result |")
+          print("|---|---:|")
+          print(f"| Line coverage | {totals['percent_covered']:.2f}% |")
+          print(f"| Covered lines | {totals['covered_lines']} |")
+          print(f"| Missing lines | {totals['missing_lines']} |")
+          print(f"| Total statements | {totals['num_statements']} |")
+          PY
+          fi
+
+      - name: Upload backend test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-results
+          path: backend-test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload backend coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage
+          path: |
+            backend-coverage/coverage.json
+            backend-coverage/html/
+          if-no-files-found: warn
+          retention-days: 7
