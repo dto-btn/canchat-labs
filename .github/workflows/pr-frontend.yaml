@@ -85,7 +85,8 @@ jobs:
           npm list vitest @vitest/coverage-v8 --depth=0
 
       - name: Synchronize SvelteKit
-        run: "$GITHUB_WORKSPACE/node_modules/.bin/svelte-kit" sync
+        run: |
+          "$GITHUB_WORKSPACE/node_modules/.bin/svelte-kit" sync
 
       - name: Run native frontend unit tests with coverage
         run: |
