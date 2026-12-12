@@ -31,8 +31,6 @@ concurrency:
 
 env:
   OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
-  DATA_DIR: ${{ runner.temp }}/owui-data
-  STATIC_DIR: ${{ runner.temp }}/owui-static
   WEBUI_SECRET_KEY: ci-backend-test-key
   OWUI_TEST_COVERAGE: "1"
   OWUI_TEST_COVERAGE_DIR: ${{ github.workspace }}/backend-coverage
