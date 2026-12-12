@@ -19,7 +19,8 @@ export default defineConfig({
 
             exclude: [
                 '**/*.test.*',
-                '**/*.spec.*'
+                '**/*.spec.*',
+                '**/*.d.ts'
             ],
 
             reportsDirectory: './coverage',
