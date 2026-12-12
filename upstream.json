@@ -1,4 +1,9 @@
 {
   "repository": "open-webui/open-webui",
-  "version": "v0.13.4"
+  "version": "v0.13.4",
+  "tests": {
+    "repository": "open-webui/tests",
+    "covered_release": "v0.13.4",
+    "commit": "167a13f1194a3047e4476ee2fa064f362af5593c"
+  }
 }
