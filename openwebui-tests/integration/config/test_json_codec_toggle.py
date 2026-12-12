@@ -48,7 +48,7 @@ import uuid
 import httpx
 import pytest
 
-from harness import backends
+from harness import automations, backends
 from harness.actors import admin_of, create_user
 from harness.chat import send_message, wait_for_reply
 from harness.json_codecs import CODECS, MIXED_TEXT, codec_pair, nested, stored_text
@@ -329,11 +329,7 @@ def _automation(client: httpx.Client) -> str:
         "/api/v1/automations/create",
         json={
             "name": f"weekly {uuid.uuid4().hex[:6]}",
-            "data": {
-                "prompt": CAPITALISED_PROMPT,
-                "model_id": MOCK_MODEL_ID,
-                "rrule": "RRULE:FREQ=WEEKLY",
-            },
+            "data": automations.data(CAPITALISED_PROMPT, rrule="RRULE:FREQ=WEEKLY"),
             "is_active": False,
         },
     )
@@ -361,6 +357,10 @@ def test_a_lower_case_query_finds_capitalised_non_ascii_prompts_the_same_way(pai
     assert len(by_writer) == 1, (
         f"on {database}, searching {query!r} found (reader: {{writer: found}}) {found}: a "
         "case-insensitive match folds the raw text orjson stores, not the escapes stdlib stores"
+    )
+    assert by_writer == {True}, (
+        f"on {database}, the lower-case query {query!r} found none of the automations whose "
+        f"prompt starts with {CAPITALISED_PROMPT.split()[0]!r}: {found}"
     )
 
 

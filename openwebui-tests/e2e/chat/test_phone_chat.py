@@ -14,18 +14,6 @@ fit the screen, their Download choices too. Every control is tapped only after i
 the screen with nothing covering it. The buttons under earlier messages and a question's Edit show
 on hover, which the emulated touch screen never sets, so they are left out.
 
-Discriminates: passes on the ebc6add67 build apart from the two Download choices tests (red, see
-below). In frontend builds of ebc6add67: with the swipe panel ignoring touch the swipe test goes
-red, with a vertical drag taken for a sideways swipe the vertical drag test, with the drawer's Close
-Sidebar button or the dimmed chat doing nothing on a tap the button and dimmed chat tests, with a
-picked chat leaving the drawer open the picking test, with Capture opening the screen capture on a
-phone the photo test, with a chat row's menu shown on hover only the row menu test, and with Enter
-sending from the message box on a touch screen the new line test (the box empties before the second
-line). In a frontend build whose phone layout is 480 pixels wide (wider than the screen, so controls
-on the right fall off it), the sign-in, streaming, reply button, Try Again, Edit and header menu
-tests go red. In a backend copy whose model create drops `params` the model selector test goes red,
-and in one that leaves the chat's files out of the request the file test.
-
 The dimmed chat test was retargeted for 3cda94d40, which widens the drawer to the screen less 40
 pixels: it taps the middle of that strip.
 The photo test was retargeted for 2ca21e5f2, which turns Capture into a submenu holding Camera.

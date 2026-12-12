@@ -1,39 +1,39 @@
 {
   "release": "v0.11.4",
   "engine": "postgres",
-  "data_dir": "/tmp/seed-v0.11.4-postgres/data",
+  "data_dir": "/tmp/seed-v0.11.4-sjyb7p59/data",
   "accounts": {
     "admin": {
       "name": "Ada Admin",
       "email": "admin@example.com",
       "password": "admin-pass-1",
-      "id": "a11ed4c3-7cec-444f-9525-956e2c644ed1",
+      "id": "7e65b738-fd44-46ad-b6e5-40f8203febf0",
       "role": "admin"
     },
     "alice": {
       "name": "Alice Author",
       "email": "alice@example.com",
       "password": "alice-pass-1",
-      "id": "23d814ec-d787-4af0-9e58-92f0bf1ef7cb",
+      "id": "cc58bd1f-a8ab-4dd9-bb0e-2149394bff70",
       "role": "user"
     },
     "bob": {
       "name": "Bob Reader",
       "email": "bob@example.com",
       "password": "bob-pass-1",
-      "id": "630622a9-e8c6-4983-9c99-a3423b4d92e6",
+      "id": "2089f368-a9e9-4125-afb4-3418d03748dd",
       "role": "user"
     },
     "carol": {
       "name": "Carol Outsider",
       "email": "carol@example.com",
       "password": "carol-pass-1",
-      "id": "76ec7f50-f085-4379-ba6b-211ff82ee628",
+      "id": "031bcdb9-0dbd-4fa6-97be-56d2b025484c",
       "role": "user"
     }
   },
   "group": {
-    "id": "d4d093a8-a2ce-458a-b113-d86326af127d",
+    "id": "8b4f8db8-d502-47c6-bc21-379d8b6b0586",
     "name": "Research",
     "members": [
       "alice",
@@ -108,6 +108,23 @@
       "suffix": "!!!"
     }
   },
+  "plain_tool": {
+    "id": "plain_weather_tool",
+    "name": "Plain weather",
+    "method": "get_weather",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "plain_function": {
+    "id": "plain_shout_filter",
+    "name": "Plain shout filter",
+    "method": "inlet",
+    "valves": {
+      "suffix": "!!!"
+    }
+  },
   "model": {
     "id": "research-assistant",
     "name": "Research assistant",
@@ -119,7 +136,7 @@
   "skills": {
     "trip-planner": {
       "id": "trip-planner",
-      "user_id": "23d814ec-d787-4af0-9e58-92f0bf1ef7cb",
+      "user_id": "cc58bd1f-a8ab-4dd9-bb0e-2149394bff70",
       "name": "Trip planner",
       "description": "Plans multi-city trips by train.",
       "content": "---\nname: trip-planner\ndescription: Plans multi-city trips by train.\n---\n\n# Trip planner\n\n1. Ask for the cities and the dates.\n2. Prefer night trains over flights.\n3. Keep every transfer above 40 minutes.\n4. Name the platform for every departure.\n",
@@ -130,17 +147,17 @@
         ]
       },
       "is_active": true,
-      "created_at": 1791544690,
-      "updated_at": 1791544691,
+      "created_at": 1796064231,
+      "updated_at": 1796064232,
       "grants": [
         {
           "principal_type": "group",
-          "principal_id": "d4d093a8-a2ce-458a-b113-d86326af127d",
+          "principal_id": "8b4f8db8-d502-47c6-bc21-379d8b6b0586",
           "permission": "read"
         },
         {
           "principal_type": "user",
-          "principal_id": "630622a9-e8c6-4983-9c99-a3423b4d92e6",
+          "principal_id": "2089f368-a9e9-4125-afb4-3418d03748dd",
           "permission": "write"
         }
       ],
@@ -156,7 +173,7 @@
     },
     "uebersetzer": {
       "id": "uebersetzer",
-      "user_id": "23d814ec-d787-4af0-9e58-92f0bf1ef7cb",
+      "user_id": "cc58bd1f-a8ab-4dd9-bb0e-2149394bff70",
       "name": "\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80",
       "description": "",
       "content": "# \u00dcbersetzer \ud83c\udf0d\r\n\r\n\u00dcbersetze h\u00f6flich: \u00abGr\u00fc\u00df Gott\u00bb \u2192 \u300c\u3053\u3093\u306b\u3061\u306f\u300d, \u4f60\u597d, \u041f\u0440\u0438\u0432\u0435\u0442, \u0645\u0631\u062d\u0628\u0627, \u05e9\u05dc\u05d5\u05dd.\r\n\tKeep combining marks (e\u0301, n\u0303) and emoji with modifiers (\ud83d\udc4b\ud83c\udffd).  \r\nMath stays: \u2211 x\u00b2 \u2264 \u221e; quotes stay: \u2018single\u2019 \u201cdouble\u201d `<$PATH>`.\r\n",
@@ -165,8 +182,8 @@
         "tags": []
       },
       "is_active": true,
-      "created_at": 1791544691,
-      "updated_at": 1791544691,
+      "created_at": 1796064232,
+      "updated_at": 1796064232,
       "grants": [],
       "owner": "alice",
       "readers": [
@@ -178,7 +195,7 @@
     },
     "old-habits": {
       "id": "old-habits",
-      "user_id": "630622a9-e8c6-4983-9c99-a3423b4d92e6",
+      "user_id": "2089f368-a9e9-4125-afb4-3418d03748dd",
       "name": "Old habits",
       "description": null,
       "content": "Answer in Latin.",
@@ -187,8 +204,8 @@
         "tags": []
       },
       "is_active": false,
-      "created_at": 1791544691,
-      "updated_at": 1791544691,
+      "created_at": 1796064232,
+      "updated_at": 1796064232,
       "grants": [],
       "owner": "bob",
       "readers": [
@@ -200,7 +217,7 @@
     },
     "house-style": {
       "id": "house-style",
-      "user_id": "a11ed4c3-7cec-444f-9525-956e2c644ed1",
+      "user_id": "7e65b738-fd44-46ad-b6e5-40f8203febf0",
       "name": "House style",
       "description": "How every answer is formatted.",
       "content": "Use sentence case headings and no exclamation marks.",
@@ -209,8 +226,8 @@
         "tags": []
       },
       "is_active": true,
-      "created_at": 1791544691,
-      "updated_at": 1791544691,
+      "created_at": 1796064232,
+      "updated_at": 1796064232,
       "grants": [
         {
           "principal_type": "user",
@@ -228,7 +245,7 @@
     },
     "dave-notes": {
       "id": "dave-notes",
-      "user_id": "c26b0244-406b-440c-a33f-53f042e94487",
+      "user_id": "b1e64cdf-954b-4b7d-8556-d63913213f03",
       "name": "Dave's notes",
       "description": "Left behind.",
       "content": "Hand over to the next shift at six.",
@@ -237,12 +254,12 @@
         "tags": []
       },
       "is_active": true,
-      "created_at": 1791544691,
-      "updated_at": 1791544691,
+      "created_at": 1796064232,
+      "updated_at": 1796064232,
       "grants": [
         {
           "principal_type": "group",
-          "principal_id": "d4d093a8-a2ce-458a-b113-d86326af127d",
+          "principal_id": "8b4f8db8-d502-47c6-bc21-379d8b6b0586",
           "permission": "read"
         }
       ],
@@ -258,12 +275,12 @@
     "name": "Dave Departed",
     "email": "dave@example.com",
     "password": "dave-pass-1",
-    "id": "c26b0244-406b-440c-a33f-53f042e94487"
+    "id": "b1e64cdf-954b-4b7d-8556-d63913213f03"
   },
   "knowledge": {
-    "id": "87253bd0-5441-4d4b-b5d3-93c66119c9e6",
+    "id": "904b4cba-e3b3-4769-9a6d-fdc93b746bf9",
     "name": "Handbook",
-    "file_id": "ff56fedf-8845-4787-8069-eec70db433e9",
+    "file_id": "6ee784de-5b28-4253-b5b8-f5a7fa43ce88",
     "filename": "handbook.txt",
     "text": "The upgrade handbook says the lighthouse key hangs behind the blue door.",
     "readers": [
@@ -273,17 +290,17 @@
   },
   "folders": {
     "parent": {
-      "id": "fb1bb010-2b25-4ee2-aed6-b5a015f4218b",
+      "id": "bfbc8f9f-cf35-4f1e-9cbf-f8a969a62870",
       "name": "Trips"
     },
     "child": {
-      "id": "880ebb2b-6e65-489c-8f0c-e8071aa9480b",
+      "id": "0d539ae6-1b84-4587-9a0c-8e31896eeba3",
       "name": "Vienna"
     }
   },
   "chats": {
     "branched": {
-      "id": "58c7abd4-2ad6-4806-ba04-8e5f0ff32d24",
+      "id": "b93ae2ba-e05b-484c-bc4f-480a3561a7a2",
       "title": "Packing for Vienna",
       "current_id": "a2-0000-4000-8000-000000000000",
       "messages": {
@@ -325,62 +342,62 @@
           "content": "A light jacket."
         }
       },
-      "folder_id": "880ebb2b-6e65-489c-8f0c-e8071aa9480b",
-      "share_id": "2875487a-c91c-46a2-8501-ce48522bc7ea"
+      "folder_id": "0d539ae6-1b84-4587-9a0c-8e31896eeba3",
+      "share_id": "338d7552-81cf-4ffd-bcc6-7a632bcef495"
     },
     "live": {
-      "id": "263cce44-d13e-499c-b3b9-be2809443fd9",
+      "id": "d36660da-20da-4002-8afd-082d11fac093",
       "title": "Schnitzel questions",
-      "current_id": "46674368-851d-421b-b9fb-f075747e2e3c",
+      "current_id": "06dc5721-fb04-4cd4-85e9-af1e490d00a9",
       "messages": {
-        "11cdb65c-e937-4d95-91e7-e8bcd7c3727d": {
+        "3227e886-fe20-4c77-93b0-8e09c1dc4d54": {
           "parent": null,
           "children": [
-            "652672f3-6f6d-43c4-9c1e-e11eaf49ff81"
+            "2ad67dca-56da-4074-8144-f1299a4032b8"
           ],
           "role": "user",
           "content": "What is a Schnitzel?"
         },
-        "652672f3-6f6d-43c4-9c1e-e11eaf49ff81": {
-          "parent": "11cdb65c-e937-4d95-91e7-e8bcd7c3727d",
+        "2ad67dca-56da-4074-8144-f1299a4032b8": {
+          "parent": "3227e886-fe20-4c77-93b0-8e09c1dc4d54",
           "children": [
-            "4b4178c5-3892-49bd-956b-56f73b482dc4"
+            "08b6a755-5c38-4c32-ac81-bc10c4950590"
           ],
           "role": "assistant",
           "content": "Schnitzel is a breaded cutlet."
         },
-        "4b4178c5-3892-49bd-956b-56f73b482dc4": {
-          "parent": "652672f3-6f6d-43c4-9c1e-e11eaf49ff81",
+        "08b6a755-5c38-4c32-ac81-bc10c4950590": {
+          "parent": "2ad67dca-56da-4074-8144-f1299a4032b8",
           "children": [
-            "46674368-851d-421b-b9fb-f075747e2e3c"
+            "06dc5721-fb04-4cd4-85e9-af1e490d00a9"
           ],
           "role": "user",
           "content": "How do I eat it?"
         },
-        "46674368-851d-421b-b9fb-f075747e2e3c": {
-          "parent": "4b4178c5-3892-49bd-956b-56f73b482dc4",
+        "06dc5721-fb04-4cd4-85e9-af1e490d00a9": {
+          "parent": "08b6a755-5c38-4c32-ac81-bc10c4950590",
           "children": [],
           "role": "assistant",
           "content": "Try it with lemon."
         }
       },
-      "reply_id": "652672f3-6f6d-43c4-9c1e-e11eaf49ff81"
+      "reply_id": "2ad67dca-56da-4074-8144-f1299a4032b8"
     },
     "cited": {
-      "id": "5b7bd23a-a2bb-42db-a491-7183f6717c1a",
+      "id": "1fda9a34-841f-4ff5-9c0b-308b82aae9fe",
       "title": "Lighthouse key",
-      "current_id": "67741c3b-e744-4294-9543-c68b86aa7011",
+      "current_id": "853c5a1a-f2f9-45a3-b395-faae9eeedde1",
       "messages": {
-        "7b48770f-d053-4a96-a695-8bb929a1118f": {
+        "b5737221-5e14-4332-9aa5-911c96f232c2": {
           "parent": null,
           "children": [
-            "67741c3b-e744-4294-9543-c68b86aa7011"
+            "853c5a1a-f2f9-45a3-b395-faae9eeedde1"
           ],
           "role": "user",
           "content": "Where does the lighthouse key hang?"
         },
-        "67741c3b-e744-4294-9543-c68b86aa7011": {
-          "parent": "7b48770f-d053-4a96-a695-8bb929a1118f",
+        "853c5a1a-f2f9-45a3-b395-faae9eeedde1": {
+          "parent": "b5737221-5e14-4332-9aa5-911c96f232c2",
           "children": [],
           "role": "assistant",
           "content": "Behind the blue door [1]."
@@ -393,22 +410,66 @@
       ]
     },
     "archived": {
-      "id": "d52b72d9-b72a-4dee-90e2-48a3fabbf7f3",
+      "id": "4a22151a-1f95-4c47-a439-42f73bc1c37a",
       "title": "Old plans"
+    },
+    "rated": {
+      "id": "4646ee44-09f9-4616-8b80-71149fb9e9cb",
+      "title": "Getting to the Prater",
+      "current_id": "322555b7-e278-43bf-a2d9-302d42970dc0",
+      "messages": {
+        "c2749361-c669-47e1-ad9e-e6fb38699c70": {
+          "parent": null,
+          "children": [
+            "0ba8f03e-92f9-486d-b057-113ec371f9a3"
+          ],
+          "role": "user",
+          "content": "How do I get to the Prater?"
+        },
+        "0ba8f03e-92f9-486d-b057-113ec371f9a3": {
+          "parent": "c2749361-c669-47e1-ad9e-e6fb38699c70",
+          "children": [
+            "e4815e74-1603-4200-8b75-7a40c2235e75"
+          ],
+          "role": "assistant",
+          "content": "Take the U-Bahn."
+        },
+        "e4815e74-1603-4200-8b75-7a40c2235e75": {
+          "parent": "0ba8f03e-92f9-486d-b057-113ec371f9a3",
+          "children": [
+            "322555b7-e278-43bf-a2d9-302d42970dc0"
+          ],
+          "role": "user",
+          "content": "And back?"
+        },
+        "322555b7-e278-43bf-a2d9-302d42970dc0": {
+          "parent": "e4815e74-1603-4200-8b75-7a40c2235e75",
+          "children": [],
+          "role": "assistant",
+          "content": ""
+        }
+      },
+      "rated_id": "0ba8f03e-92f9-486d-b057-113ec371f9a3",
+      "failed": {
+        "id": "322555b7-e278-43bf-a2d9-302d42970dc0",
+        "error": {
+          "content": "the provider is down"
+        }
+      }
     }
   },
   "chat_file": {
-    "id": "edf9cdd8-9e74-4517-afae-0a798b61cc5a",
+    "id": "4ed59515-7c2d-4a1b-8cf0-ac99e345c085",
     "filename": "packing.txt",
     "text": "Packing list: umbrella, passport, a very old map of Vienna."
   },
   "feedback": {
-    "id": "ed1c3bbf-ea0f-49bf-a7ff-27d464660eba",
+    "id": "d20d0b98-d118-4da2-8f23-b62a7364277e",
     "reason": "Accurate",
     "rating": 1
   },
   "note": {
-    "id": "142845ac-01da-45da-8579-ad7c12458152",
+    "id": "54f6b96c-42c6-4fbe-83e7-adf900c330cf",
     "title": "Groceries",
     "md": "# Groceries\n\n- apples\n- *dark* chocolate",
     "writers": [
@@ -423,18 +484,18 @@
     ]
   },
   "channel": {
-    "id": "58d30663-794b-49f7-8ec2-7857df7f787d",
+    "id": "85749c80-bf05-4b84-9544-283a242c63f8",
     "name": "lighthouse",
     "readers": [
       "alice",
       "bob"
     ],
     "message": {
-      "id": "fee22719-7844-4c94-a92c-de68bdc20629",
+      "id": "9b5b1194-97f8-4eba-945a-54ba1efba56c",
       "content": "Who has the lighthouse key?"
     },
     "reply": {
-      "id": "3fb6efaf-68d3-4e6d-a94a-74746d8f3ac0",
+      "id": "e51dc111-355d-4015-8b5d-c3f86666d34f",
       "content": "Behind the blue door."
     },
     "reaction": "thumbsup"

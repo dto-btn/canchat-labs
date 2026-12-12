@@ -1,0 +1,1414 @@
+{
+  "release": "v0.13.4",
+  "engine": "sqlite",
+  "data_dir": "/tmp/seed-v0.13.4-cqk_gt8p/data",
+  "accounts": {
+    "admin": {
+      "name": "Ada Admin",
+      "email": "admin@example.com",
+      "password": "admin-pass-1",
+      "id": "7ad92828-2f4a-4c47-adc5-2f98f6766a67",
+      "role": "admin"
+    },
+    "alice": {
+      "name": "Alice Author",
+      "email": "alice@example.com",
+      "password": "alice-pass-1",
+      "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+      "role": "user"
+    },
+    "bob": {
+      "name": "Bob Reader",
+      "email": "bob@example.com",
+      "password": "bob-pass-1",
+      "id": "d95e4ed6-23f2-4c7a-8968-edbfc3d2be5f",
+      "role": "user"
+    },
+    "carol": {
+      "name": "Carol Outsider",
+      "email": "carol@example.com",
+      "password": "carol-pass-1",
+      "id": "35fcf480-bc2b-4e55-a5b8-1fcb8b1f730f",
+      "role": "user"
+    }
+  },
+  "group": {
+    "id": "aaed5507-644f-4300-b2f0-7586bad1c838",
+    "name": "Research",
+    "members": [
+      "alice",
+      "bob"
+    ],
+    "permissions": {
+      "workspace": {
+        "models": true
+      }
+    }
+  },
+  "settings": {
+    "admin": {
+      "DEFAULT_USER_ROLE": "user",
+      "ENABLE_COMMUNITY_SHARING": false,
+      "ENABLE_CHANNELS": true,
+      "WEBUI_URL": "https://chat.example.com"
+    },
+    "permissions": {
+      "chat.delete": false,
+      "workspace.prompts": true,
+      "workspace.skills": true,
+      "sharing.skills": true,
+      "sharing.notes": true
+    },
+    "banner": {
+      "id": "upgrade-banner",
+      "type": "info",
+      "title": "Maintenance",
+      "content": "Maintenance on Sunday",
+      "dismissible": true,
+      "timestamp": 1700000000
+    },
+    "alice_ui": {
+      "theme": "dark",
+      "chatBubble": false,
+      "notesSeen": 3
+    },
+    "bob_ui": {
+      "models": [
+        "research-assistant"
+      ]
+    }
+  },
+  "prompts": {
+    "summarize": {
+      "owner": "admin",
+      "name": "Summarize",
+      "content": "Summarize the following text in three bullet points.",
+      "readers": [
+        "alice",
+        "bob"
+      ]
+    },
+    "alice-draft": {
+      "owner": "alice",
+      "name": "Alice's draft",
+      "content": "Draft a polite reply to this email.",
+      "readers": []
+    }
+  },
+  "tool": {
+    "id": "weather_tool",
+    "name": "Weather",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "function": {
+    "id": "shout_filter",
+    "name": "Shout filter",
+    "valves": {
+      "suffix": "!!!"
+    }
+  },
+  "plain_tool": {
+    "id": "plain_weather_tool",
+    "name": "Plain weather",
+    "method": "get_weather",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "plain_function": {
+    "id": "plain_shout_filter",
+    "name": "Plain shout filter",
+    "method": "inlet",
+    "valves": {
+      "suffix": "!!!"
+    }
+  },
+  "model": {
+    "id": "research-assistant",
+    "name": "Research assistant",
+    "system": "You answer from the handbook.",
+    "readers": [
+      "bob"
+    ]
+  },
+  "skills": {
+    "trip-planner": {
+      "id": "trip-planner",
+      "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+      "name": "Trip planner",
+      "description": "Plans multi-city trips by train.",
+      "content": "---\nname: trip-planner\ndescription: Plans multi-city trips by train.\n---\n\n# Trip planner\n\n1. Ask for the cities and the dates.\n2. Prefer night trains over flights.\n3. Keep every transfer above 40 minutes.\n4. Name the platform for every departure.\n",
+      "meta": {
+        "i18n": null,
+        "tags": [
+          "travel"
+        ]
+      },
+      "is_active": true,
+      "created_at": 1796064176,
+      "updated_at": 1796064178,
+      "grants": [
+        {
+          "principal_type": "group",
+          "principal_id": "aaed5507-644f-4300-b2f0-7586bad1c838",
+          "permission": "read"
+        },
+        {
+          "principal_type": "user",
+          "principal_id": "d95e4ed6-23f2-4c7a-8968-edbfc3d2be5f",
+          "permission": "write"
+        }
+      ],
+      "owner": "alice",
+      "readers": [
+        "alice",
+        "bob"
+      ],
+      "writers": [
+        "alice",
+        "bob"
+      ]
+    },
+    "uebersetzer": {
+      "id": "uebersetzer",
+      "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+      "name": "\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80",
+      "description": "",
+      "content": "# \u00dcbersetzer \ud83c\udf0d\r\n\r\n\u00dcbersetze h\u00f6flich: \u00abGr\u00fc\u00df Gott\u00bb \u2192 \u300c\u3053\u3093\u306b\u3061\u306f\u300d, \u4f60\u597d, \u041f\u0440\u0438\u0432\u0435\u0442, \u0645\u0631\u062d\u0628\u0627, \u05e9\u05dc\u05d5\u05dd.\r\n\tKeep combining marks (e\u0301, n\u0303) and emoji with modifiers (\ud83d\udc4b\ud83c\udffd).  \r\nMath stays: \u2211 x\u00b2 \u2264 \u221e; quotes stay: \u2018single\u2019 \u201cdouble\u201d `<$PATH>`.\r\n",
+      "meta": {
+        "i18n": null,
+        "tags": []
+      },
+      "is_active": true,
+      "created_at": 1796064178,
+      "updated_at": 1796064178,
+      "grants": [],
+      "owner": "alice",
+      "readers": [
+        "alice"
+      ],
+      "writers": [
+        "alice"
+      ]
+    },
+    "old-habits": {
+      "id": "old-habits",
+      "user_id": "d95e4ed6-23f2-4c7a-8968-edbfc3d2be5f",
+      "name": "Old habits",
+      "description": null,
+      "content": "Answer in Latin.",
+      "meta": {
+        "i18n": null,
+        "tags": []
+      },
+      "is_active": false,
+      "created_at": 1796064178,
+      "updated_at": 1796064178,
+      "grants": [],
+      "owner": "bob",
+      "readers": [
+        "bob"
+      ],
+      "writers": [
+        "bob"
+      ]
+    },
+    "house-style": {
+      "id": "house-style",
+      "user_id": "7ad92828-2f4a-4c47-adc5-2f98f6766a67",
+      "name": "House style",
+      "description": "How every answer is formatted.",
+      "content": "Use sentence case headings and no exclamation marks.",
+      "meta": {
+        "i18n": null,
+        "tags": []
+      },
+      "is_active": true,
+      "created_at": 1796064178,
+      "updated_at": 1796064178,
+      "grants": [
+        {
+          "principal_type": "user",
+          "principal_id": "*",
+          "permission": "read"
+        }
+      ],
+      "owner": "admin",
+      "readers": [
+        "alice",
+        "bob",
+        "carol"
+      ],
+      "writers": []
+    },
+    "dave-notes": {
+      "id": "dave-notes",
+      "user_id": "05cbef6c-61ec-42b0-9a51-a7d43b8d2eb9",
+      "name": "Dave's notes",
+      "description": "Left behind.",
+      "content": "Hand over to the next shift at six.",
+      "meta": {
+        "i18n": null,
+        "tags": []
+      },
+      "is_active": true,
+      "created_at": 1796064178,
+      "updated_at": 1796064178,
+      "grants": [
+        {
+          "principal_type": "group",
+          "principal_id": "aaed5507-644f-4300-b2f0-7586bad1c838",
+          "permission": "read"
+        }
+      ],
+      "owner": null,
+      "readers": [
+        "alice",
+        "bob"
+      ],
+      "writers": []
+    }
+  },
+  "deleted_account": {
+    "name": "Dave Departed",
+    "email": "dave@example.com",
+    "password": "dave-pass-1",
+    "id": "05cbef6c-61ec-42b0-9a51-a7d43b8d2eb9"
+  },
+  "knowledge": {
+    "id": "ff6fe255-06bb-40be-acf5-efac5c89f10c",
+    "name": "Handbook",
+    "file_id": "1bc84559-d93f-43f9-8216-3cc043144047",
+    "filename": "handbook.txt",
+    "text": "The upgrade handbook says the lighthouse key hangs behind the blue door.",
+    "readers": [
+      "alice",
+      "bob"
+    ]
+  },
+  "folders": {
+    "parent": {
+      "id": "ab04f944-1cc1-4909-aecb-42596fac6971",
+      "name": "Trips"
+    },
+    "child": {
+      "id": "ea7b81f6-3f37-48d3-b60b-8f29344f711c",
+      "name": "Vienna"
+    }
+  },
+  "chats": {
+    "branched": {
+      "id": "27ceb0e5-4b1f-44ac-bc45-baa8b04add59",
+      "title": "Packing for Vienna",
+      "current_id": "a2-0000-4000-8000-000000000000",
+      "messages": {
+        "u1-0000-4000-8000-000000000000": {
+          "parent": null,
+          "children": [
+            "a1-0000-4000-8000-000000000000",
+            "a1b-0000-4000-8000-000000000000"
+          ],
+          "role": "user",
+          "content": "What should I pack for Vienna?"
+        },
+        "a1-0000-4000-8000-000000000000": {
+          "parent": "u1-0000-4000-8000-000000000000",
+          "children": [],
+          "role": "assistant",
+          "content": "Pack an umbrella."
+        },
+        "a1b-0000-4000-8000-000000000000": {
+          "parent": "u1-0000-4000-8000-000000000000",
+          "children": [
+            "u2-0000-4000-8000-000000000000"
+          ],
+          "role": "assistant",
+          "content": "<details type=\"tool_calls\" done=\"true\" id=\"call_1\" name=\"get_weather\" arguments=\"{&quot;city&quot;: &quot;Vienna&quot;}\" result=\"&quot;Sunny in Vienna&quot;\">\n<summary>Tool Executed</summary>\n</details>\nIt is sunny, so pack sunglasses."
+        },
+        "u2-0000-4000-8000-000000000000": {
+          "parent": "a1b-0000-4000-8000-000000000000",
+          "children": [
+            "a2-0000-4000-8000-000000000000"
+          ],
+          "role": "user",
+          "content": "And for the evening?"
+        },
+        "a2-0000-4000-8000-000000000000": {
+          "parent": "u2-0000-4000-8000-000000000000",
+          "children": [],
+          "role": "assistant",
+          "content": "A light jacket."
+        }
+      },
+      "folder_id": "ea7b81f6-3f37-48d3-b60b-8f29344f711c",
+      "share_id": "99b30b75-8446-4cca-980c-4aed5d6a6933"
+    },
+    "live": {
+      "id": "83c701a3-6826-4852-a88e-313be00b43cf",
+      "title": "Schnitzel questions",
+      "current_id": "a04b208a-bc2a-43e7-a412-b2ebbac2e3fc",
+      "messages": {
+        "d1b9b0f2-80eb-40d5-9c03-a8a9b4ac7eaf": {
+          "parent": null,
+          "children": [
+            "b2dea48a-7b7d-49cd-821c-0c03c759aadb"
+          ],
+          "role": "user",
+          "content": "What is a Schnitzel?"
+        },
+        "b2dea48a-7b7d-49cd-821c-0c03c759aadb": {
+          "parent": "d1b9b0f2-80eb-40d5-9c03-a8a9b4ac7eaf",
+          "children": [
+            "ce87944b-0a98-4972-8880-733b7152b9bf"
+          ],
+          "role": "assistant",
+          "content": "Schnitzel is a breaded cutlet."
+        },
+        "ce87944b-0a98-4972-8880-733b7152b9bf": {
+          "parent": "b2dea48a-7b7d-49cd-821c-0c03c759aadb",
+          "children": [
+            "a04b208a-bc2a-43e7-a412-b2ebbac2e3fc"
+          ],
+          "role": "user",
+          "content": "How do I eat it?"
+        },
+        "a04b208a-bc2a-43e7-a412-b2ebbac2e3fc": {
+          "parent": "ce87944b-0a98-4972-8880-733b7152b9bf",
+          "children": [],
+          "role": "assistant",
+          "content": "Try it with lemon."
+        }
+      },
+      "reply_id": "b2dea48a-7b7d-49cd-821c-0c03c759aadb"
+    },
+    "cited": {
+      "id": "27080827-3033-4db9-b4b4-b39ceb7bf923",
+      "title": "Lighthouse key",
+      "current_id": "e7ee1219-53b5-4266-83bc-065fa0777537",
+      "messages": {
+        "f65c054d-6bb9-451b-be7e-18e3be9c21a7": {
+          "parent": null,
+          "children": [
+            "e7ee1219-53b5-4266-83bc-065fa0777537"
+          ],
+          "role": "user",
+          "content": "Where does the lighthouse key hang?"
+        },
+        "e7ee1219-53b5-4266-83bc-065fa0777537": {
+          "parent": "f65c054d-6bb9-451b-be7e-18e3be9c21a7",
+          "children": [],
+          "role": "assistant",
+          "content": "Behind the blue door [1]."
+        }
+      },
+      "question": "Where does the lighthouse key hang?",
+      "answer": "Behind the blue door [1].",
+      "cited": [
+        "handbook.txt"
+      ]
+    },
+    "archived": {
+      "id": "30124634-4b30-46f6-abee-2c538753c996",
+      "title": "Old plans"
+    },
+    "rated": {
+      "id": "b6f7ec59-bead-4071-949f-7982f8564e5e",
+      "title": "Getting to the Prater",
+      "current_id": "09587e43-00a9-4e67-b661-7ee616cd3943",
+      "messages": {
+        "56f0342b-249a-4c0b-872f-a5afc5c367a1": {
+          "parent": null,
+          "children": [
+            "c3d9f702-8dc1-4a13-8f74-d115a2d5ae3a"
+          ],
+          "role": "user",
+          "content": "How do I get to the Prater?"
+        },
+        "c3d9f702-8dc1-4a13-8f74-d115a2d5ae3a": {
+          "parent": "56f0342b-249a-4c0b-872f-a5afc5c367a1",
+          "children": [
+            "b1bbbef3-071b-489a-b613-e04908e2de2b"
+          ],
+          "role": "assistant",
+          "content": "Take the U-Bahn."
+        },
+        "b1bbbef3-071b-489a-b613-e04908e2de2b": {
+          "parent": "c3d9f702-8dc1-4a13-8f74-d115a2d5ae3a",
+          "children": [
+            "09587e43-00a9-4e67-b661-7ee616cd3943"
+          ],
+          "role": "user",
+          "content": "And back?"
+        },
+        "09587e43-00a9-4e67-b661-7ee616cd3943": {
+          "parent": "b1bbbef3-071b-489a-b613-e04908e2de2b",
+          "children": [],
+          "role": "assistant",
+          "content": ""
+        }
+      },
+      "rated_id": "c3d9f702-8dc1-4a13-8f74-d115a2d5ae3a",
+      "failed": {
+        "id": "09587e43-00a9-4e67-b661-7ee616cd3943",
+        "error": {
+          "content": "the provider is down"
+        }
+      }
+    },
+    "tooled": {
+      "id": "5d65954d-fd3d-4a87-bb9a-c8f2af52ab38",
+      "title": "Weather in Graz",
+      "current_id": "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec",
+      "messages": {
+        "b96b146e-2bd5-49b5-82be-a55aeaaced83": {
+          "parent": null,
+          "children": [
+            "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec"
+          ],
+          "role": "user",
+          "content": "What is the weather in Graz?"
+        },
+        "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec": {
+          "parent": "b96b146e-2bd5-49b5-82be-a55aeaaced83",
+          "children": [],
+          "role": "assistant",
+          "content": "It is sunny in Graz, so leave the umbrella at home."
+        }
+      },
+      "folder_id": null,
+      "stored": {
+        "b96b146e-2bd5-49b5-82be-a55aeaaced83": {
+          "id": "b96b146e-2bd5-49b5-82be-a55aeaaced83",
+          "parentId": null,
+          "childrenIds": [
+            "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec"
+          ],
+          "role": "user",
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "content": "What is the weather in Graz?",
+          "models": [
+            "mock-model"
+          ],
+          "timestamp": 1796064181,
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec": {
+          "id": "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec",
+          "parentId": "b96b146e-2bd5-49b5-82be-a55aeaaced83",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "It is sunny in Graz, so leave the umbrella at home.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064181,
+          "modelIdx": 0,
+          "meta": {
+            "task_id": "52b0361f-6114-4c13-8282-100e10e1d809",
+            "response_started_at": 1796064181.6280823,
+            "response_ended_at": 1796064182.436436
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_70c8d14f9164474b8b515367",
+              "call_id": "fc_70c8d14f9164474b8b515367",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_70cb283d9d144e2ab88ef4f2",
+              "call_id": "fc_70c8d14f9164474b8b515367",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "function_call",
+              "id": "call_1",
+              "call_id": "call_1",
+              "name": "get_weather",
+              "arguments": "{\"city\": \"Graz\"}",
+              "status": "completed",
+              "started_at": 1796064182.025166,
+              "ended_at": 1796064182.0259156,
+              "duration": 0.0007490540156140924,
+              "tool_id": "weather_tool"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_bff0007fec434b269920ca35",
+              "call_id": "call_1",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "Sunny in Graz"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "reasoning",
+              "id": "r_c4e8500d22394c0ba0244e51",
+              "status": "completed",
+              "start_tag": "<think>",
+              "end_tag": "</think>",
+              "attributes": {
+                "type": "reasoning_content"
+              },
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "The weather tool says sunny, so no umbrella is needed."
+                }
+              ],
+              "summary": null,
+              "started_at": 1796064182.4348385,
+              "ended_at": 1796064182.4349449,
+              "duration": 0
+            },
+            {
+              "type": "message",
+              "id": "msg_ff7073a88fb8405ba132ad31",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "It is sunny in Graz, so leave the umbrella at home."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true,
+            "input_tokens": 42,
+            "output_tokens": 7,
+            "total_tokens": 49,
+            "prompt_tokens": 42,
+            "completion_tokens": 7
+          }
+        }
+      },
+      "reply_id": "b4bc2c5e-dd16-4b70-858f-d1cd5cd48bec",
+      "answer": "It is sunny in Graz, so leave the umbrella at home.",
+      "reasoning": "The weather tool says sunny, so no umbrella is needed.",
+      "share_id": "5a532eda-41a9-4210-bcdf-d771c6a4c4d2",
+      "share_mode": "continue",
+      "shared_with": [
+        "bob"
+      ]
+    },
+    "edited": {
+      "id": "bcdcaea3-70d7-41a2-8cbb-06676cc57fe8",
+      "title": "Castle near Vienna",
+      "current_id": "9b796c55-7988-4d70-be95-2d4519d65cfa",
+      "messages": {
+        "1c121533-87f8-469f-9d23-7ce6926298f9": {
+          "parent": null,
+          "children": [
+            "9b796c55-7988-4d70-be95-2d4519d65cfa"
+          ],
+          "role": "user",
+          "content": "Name a castle near Vienna."
+        },
+        "9b796c55-7988-4d70-be95-2d4519d65cfa": {
+          "parent": "1c121533-87f8-469f-9d23-7ce6926298f9",
+          "children": [],
+          "role": "assistant",
+          "content": "Burg Kreuzenstein, north of Vienna."
+        }
+      },
+      "folder_id": null,
+      "stored": {
+        "1c121533-87f8-469f-9d23-7ce6926298f9": {
+          "id": "1c121533-87f8-469f-9d23-7ce6926298f9",
+          "parentId": null,
+          "childrenIds": [
+            "9b796c55-7988-4d70-be95-2d4519d65cfa"
+          ],
+          "role": "user",
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "content": "Name a castle near Vienna.",
+          "models": [
+            "mock-model"
+          ],
+          "timestamp": 1796064182,
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "9b796c55-7988-4d70-be95-2d4519d65cfa": {
+          "id": "9b796c55-7988-4d70-be95-2d4519d65cfa",
+          "parentId": "1c121533-87f8-469f-9d23-7ce6926298f9",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Burg Kreuzenstein, north of Vienna.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064182,
+          "modelIdx": 0,
+          "meta": {
+            "task_id": "16de02ad-a26e-4f4c-a7bc-278cc0d8c110",
+            "response_started_at": 1796064182.5251265,
+            "response_ended_at": 1796064182.9229589
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_633f11b8ea594e31b569e753",
+              "call_id": "fc_633f11b8ea594e31b569e753",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_d702e952f2c540ac8bd9fdfc",
+              "call_id": "fc_633f11b8ea594e31b569e753",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_d90ee71331a54ee7a587673e",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Burg Kreuzenstein, north of Vienna."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        }
+      },
+      "reply_id": "9b796c55-7988-4d70-be95-2d4519d65cfa",
+      "edited_text": "Burg Kreuzenstein, north of Vienna."
+    },
+    "regenerated": {
+      "id": "cde934f9-c457-4661-8c5a-a16c6de1a604",
+      "title": "Day trip",
+      "current_id": "c2ee091d-a92a-4f57-87d0-5fcf5e717be7",
+      "messages": {
+        "83d15fb9-a106-49c4-b17f-7ac013b7de25": {
+          "parent": null,
+          "children": [
+            "11ddd2cb-0802-4f4c-8974-32a7a1700288",
+            "c2ee091d-a92a-4f57-87d0-5fcf5e717be7"
+          ],
+          "role": "user",
+          "content": "Suggest a day trip from Vienna."
+        },
+        "11ddd2cb-0802-4f4c-8974-32a7a1700288": {
+          "parent": "83d15fb9-a106-49c4-b17f-7ac013b7de25",
+          "children": [],
+          "role": "assistant",
+          "content": "Bratislava by boat."
+        },
+        "c2ee091d-a92a-4f57-87d0-5fcf5e717be7": {
+          "parent": "83d15fb9-a106-49c4-b17f-7ac013b7de25",
+          "children": [],
+          "role": "assistant",
+          "content": "The Wachau by bike."
+        }
+      },
+      "folder_id": null,
+      "stored": {
+        "83d15fb9-a106-49c4-b17f-7ac013b7de25": {
+          "id": "83d15fb9-a106-49c4-b17f-7ac013b7de25",
+          "parentId": null,
+          "childrenIds": [
+            "11ddd2cb-0802-4f4c-8974-32a7a1700288",
+            "c2ee091d-a92a-4f57-87d0-5fcf5e717be7"
+          ],
+          "role": "user",
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "content": "Suggest a day trip from Vienna.",
+          "models": [
+            "mock-model"
+          ],
+          "timestamp": 1796064182,
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "11ddd2cb-0802-4f4c-8974-32a7a1700288": {
+          "id": "11ddd2cb-0802-4f4c-8974-32a7a1700288",
+          "parentId": "83d15fb9-a106-49c4-b17f-7ac013b7de25",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Bratislava by boat.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064182,
+          "modelIdx": 0,
+          "meta": {
+            "task_id": "6fdc7ad0-7875-402d-9cf8-8b105504bcd5",
+            "response_started_at": 1796064183.0138142,
+            "response_ended_at": 1796064183.4119875
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_5eb6f6a4578e4c46878351c6",
+              "call_id": "fc_5eb6f6a4578e4c46878351c6",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_8d9688e140c44e6096e22e42",
+              "call_id": "fc_5eb6f6a4578e4c46878351c6",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_6617d3e25264454db55c5871",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Bratislava by boat."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        },
+        "c2ee091d-a92a-4f57-87d0-5fcf5e717be7": {
+          "id": "c2ee091d-a92a-4f57-87d0-5fcf5e717be7",
+          "parentId": "83d15fb9-a106-49c4-b17f-7ac013b7de25",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "The Wachau by bike.",
+          "done": true,
+          "model": "mock-model",
+          "modelIdx": 0,
+          "timestamp": 1796064183,
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "meta": {
+            "task_id": "90ce3af4-45d6-48d2-81e1-d4d60cb600ff",
+            "response_started_at": 1796064183.9337423,
+            "response_ended_at": 1796064184.3398125
+          },
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_4a1d993ef37d4653bf79725b",
+              "call_id": "fc_4a1d993ef37d4653bf79725b",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_cbd1c430f5fe43b381d4af2a",
+              "call_id": "fc_4a1d993ef37d4653bf79725b",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_7445be5151e84a61ae30c1c8",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "The Wachau by bike."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        }
+      },
+      "versions": [
+        "11ddd2cb-0802-4f4c-8974-32a7a1700288",
+        "c2ee091d-a92a-4f57-87d0-5fcf5e717be7"
+      ],
+      "deleted_id": "521642b6-b84a-4fb3-a874-6763903ad8e8",
+      "texts": [
+        "Bratislava by boat.",
+        "The Wachau by bike."
+      ]
+    },
+    "side_by_side": {
+      "id": "18a0f5cb-a726-4665-938f-0a126b7e92a9",
+      "title": "Museum order",
+      "current_id": "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95",
+      "messages": {
+        "b816d5dc-343e-47e4-8deb-72980b6cee71": {
+          "parent": null,
+          "children": [
+            "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95",
+            "4376739f-74b6-4017-a320-050943b98920"
+          ],
+          "role": "user",
+          "content": "Which museum first?"
+        },
+        "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95": {
+          "parent": "b816d5dc-343e-47e4-8deb-72980b6cee71",
+          "children": [],
+          "role": "assistant",
+          "content": "The Albertina."
+        },
+        "4376739f-74b6-4017-a320-050943b98920": {
+          "parent": "b816d5dc-343e-47e4-8deb-72980b6cee71",
+          "children": [],
+          "role": "assistant",
+          "content": "The handbook says the Leopold."
+        }
+      },
+      "folder_id": null,
+      "stored": {
+        "b816d5dc-343e-47e4-8deb-72980b6cee71": {
+          "id": "b816d5dc-343e-47e4-8deb-72980b6cee71",
+          "parentId": null,
+          "childrenIds": [
+            "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95",
+            "4376739f-74b6-4017-a320-050943b98920"
+          ],
+          "role": "user",
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "content": "Which museum first?",
+          "models": [
+            "mock-model",
+            "research-assistant"
+          ],
+          "timestamp": 1796064184,
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95": {
+          "id": "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95",
+          "parentId": "b816d5dc-343e-47e4-8deb-72980b6cee71",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "The Albertina.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064184,
+          "modelIdx": 0,
+          "meta": {
+            "task_id": "0acb4ba1-8060-496c-8646-13c94f5a3744",
+            "response_started_at": 1796064184.4299984,
+            "response_ended_at": 1796064184.867084
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_a003da578c2f4d07b49708f6",
+              "call_id": "fc_a003da578c2f4d07b49708f6",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_6decf9d0d08848a694fe660d",
+              "call_id": "fc_a003da578c2f4d07b49708f6",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_ed14576ed52143b9a185e784",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "The Albertina."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        },
+        "4376739f-74b6-4017-a320-050943b98920": {
+          "id": "4376739f-74b6-4017-a320-050943b98920",
+          "parentId": "b816d5dc-343e-47e4-8deb-72980b6cee71",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "The handbook says the Leopold.",
+          "done": true,
+          "model": "research-assistant",
+          "timestamp": 1796064184,
+          "modelIdx": 1,
+          "meta": {
+            "task_id": "0685de02-d91c-4282-b853-f5231eb4a7b8",
+            "response_started_at": 1796064184.433445,
+            "response_ended_at": 1796064184.868328
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_6a37e5534f83476096b7ae6d",
+              "call_id": "fc_6a37e5534f83476096b7ae6d",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_292719daa9bc46739389a160",
+              "call_id": "fc_6a37e5534f83476096b7ae6d",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_0e16c21937cc43b590399199",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "The handbook says the Leopold."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        }
+      },
+      "user_id": "b816d5dc-343e-47e4-8deb-72980b6cee71",
+      "columns": {
+        "mock-model": "5745e4d5-2bb0-4c77-8b48-55aefd4dcc95",
+        "research-assistant": "4376739f-74b6-4017-a320-050943b98920"
+      }
+    },
+    "delegating": {
+      "id": "40924d1f-c762-44f9-900f-252bdae815d6",
+      "title": "Museum day",
+      "current_id": "d5b894d3-8350-49d8-a4ee-48edf7e1d419",
+      "messages": {
+        "933ef6ed-2ea1-451e-b5f4-9f6d4781b4c6": {
+          "parent": null,
+          "children": [
+            "d5b894d3-8350-49d8-a4ee-48edf7e1d419"
+          ],
+          "role": "user",
+          "content": "Plan my museum day."
+        },
+        "d5b894d3-8350-49d8-a4ee-48edf7e1d419": {
+          "parent": "933ef6ed-2ea1-451e-b5f4-9f6d4781b4c6",
+          "children": [],
+          "role": "assistant",
+          "content": "Start at the Albertina, then walk to the Leopold Museum."
+        }
+      },
+      "folder_id": null,
+      "stored": {
+        "933ef6ed-2ea1-451e-b5f4-9f6d4781b4c6": {
+          "id": "933ef6ed-2ea1-451e-b5f4-9f6d4781b4c6",
+          "parentId": null,
+          "childrenIds": [
+            "d5b894d3-8350-49d8-a4ee-48edf7e1d419"
+          ],
+          "role": "user",
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "content": "Plan my museum day.",
+          "models": [
+            "mock-model"
+          ],
+          "timestamp": 1796064184,
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "d5b894d3-8350-49d8-a4ee-48edf7e1d419": {
+          "id": "d5b894d3-8350-49d8-a4ee-48edf7e1d419",
+          "parentId": "933ef6ed-2ea1-451e-b5f4-9f6d4781b4c6",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Start at the Albertina, then walk to the Leopold Museum.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064184,
+          "modelIdx": 0,
+          "meta": {
+            "task_id": "e9214ab8-f99f-4f1e-a25d-b41311ffe3f9",
+            "response_started_at": 1796064184.9400046,
+            "response_ended_at": 1796064186.1560984
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_61025674197f4f0cab9094cd",
+              "call_id": "fc_61025674197f4f0cab9094cd",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_d1f097fdc3534a1e844fc544",
+              "call_id": "fc_61025674197f4f0cab9094cd",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "function_call",
+              "id": "call_1",
+              "call_id": "call_1",
+              "name": "delegate_task",
+              "arguments": "{\"task\": \"List three museums near the Ring.\"}",
+              "status": "completed",
+              "started_at": 1796064185.340844,
+              "ended_at": 1796064185.789251,
+              "duration": 0.4484071129700169,
+              "tool_id": "builtin:delegate_task",
+              "tool_type": "builtin"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_984a11e98fa047bf81fb63e8",
+              "call_id": "call_1",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "Albertina, Leopold Museum and Kunsthistorisches Museum."
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_4856981142f84d3784650372",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Start at the Albertina, then walk to the Leopold Museum."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        }
+      },
+      "reply_id": "d5b894d3-8350-49d8-a4ee-48edf7e1d419",
+      "task": "List three museums near the Ring.",
+      "subagent_id": "f572e833-e7f0-4a45-b3bf-9b626e712ebf"
+    },
+    "subagent": {
+      "id": "f572e833-e7f0-4a45-b3bf-9b626e712ebf",
+      "title": "Sub-agent: List three museums near the Ring.",
+      "current_id": "e8251050-2893-4d53-8d33-e0aaed9f060b",
+      "messages": {
+        "a047357f-2953-4b04-8db4-ebed22c5a22c": {
+          "parent": null,
+          "children": [
+            "e8251050-2893-4d53-8d33-e0aaed9f060b"
+          ],
+          "role": "user",
+          "content": "List three museums near the Ring."
+        },
+        "e8251050-2893-4d53-8d33-e0aaed9f060b": {
+          "parent": "a047357f-2953-4b04-8db4-ebed22c5a22c",
+          "children": [],
+          "role": "assistant",
+          "content": "Albertina, Leopold Museum and Kunsthistorisches Museum."
+        }
+      },
+      "folder_id": null,
+      "stored": {
+        "a047357f-2953-4b04-8db4-ebed22c5a22c": {
+          "id": "a047357f-2953-4b04-8db4-ebed22c5a22c",
+          "parentId": null,
+          "childrenIds": [
+            "e8251050-2893-4d53-8d33-e0aaed9f060b"
+          ],
+          "role": "user",
+          "content": "List three museums near the Ring.",
+          "timestamp": 1796064185,
+          "models": [
+            "mock-model"
+          ],
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "e8251050-2893-4d53-8d33-e0aaed9f060b": {
+          "id": "e8251050-2893-4d53-8d33-e0aaed9f060b",
+          "parentId": "a047357f-2953-4b04-8db4-ebed22c5a22c",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Albertina, Leopold Museum and Kunsthistorisches Museum.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064185,
+          "modelIdx": null,
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "meta": {
+            "task_id": "fa6a9d04-1084-4269-a966-90676597746c",
+            "response_started_at": 1796064185.3587618,
+            "response_ended_at": 1796064185.7835906
+          },
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_45284c16df4544769caa20c2",
+              "call_id": "fc_45284c16df4544769caa20c2",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_9dd65b0c81b04528be9f4d89",
+              "call_id": "fc_45284c16df4544769caa20c2",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_f96ffc1e1cd54280935e02d7",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Albertina, Leopold Museum and Kunsthistorisches Museum."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        }
+      },
+      "parent_chat_id": "40924d1f-c762-44f9-900f-252bdae815d6",
+      "answer": "Albertina, Leopold Museum and Kunsthistorisches Museum."
+    },
+    "foldered": {
+      "id": "d4c23360-6635-4679-8716-bcdf17a91b72",
+      "title": "Trains to Graz",
+      "current_id": "6f214397-8633-4c86-916a-4b5984a7defb",
+      "messages": {
+        "27fe5411-ab3a-4bec-b94c-c9f8f0724e23": {
+          "parent": null,
+          "children": [
+            "6f214397-8633-4c86-916a-4b5984a7defb"
+          ],
+          "role": "user",
+          "content": "Where do trains to Graz leave from?"
+        },
+        "6f214397-8633-4c86-916a-4b5984a7defb": {
+          "parent": "27fe5411-ab3a-4bec-b94c-c9f8f0724e23",
+          "children": [],
+          "role": "assistant",
+          "content": "From Wien Hauptbahnhof."
+        }
+      },
+      "folder_id": "ab04f944-1cc1-4909-aecb-42596fac6971",
+      "stored": {
+        "27fe5411-ab3a-4bec-b94c-c9f8f0724e23": {
+          "id": "27fe5411-ab3a-4bec-b94c-c9f8f0724e23",
+          "parentId": null,
+          "childrenIds": [
+            "6f214397-8633-4c86-916a-4b5984a7defb"
+          ],
+          "role": "user",
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "content": "Where do trains to Graz leave from?",
+          "models": [
+            "mock-model"
+          ],
+          "timestamp": 1796064186,
+          "user": {
+            "id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+            "name": "Alice Author"
+          }
+        },
+        "6f214397-8633-4c86-916a-4b5984a7defb": {
+          "id": "6f214397-8633-4c86-916a-4b5984a7defb",
+          "parentId": "27fe5411-ab3a-4bec-b94c-c9f8f0724e23",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "From Wien Hauptbahnhof.",
+          "done": true,
+          "model": "mock-model",
+          "timestamp": 1796064186,
+          "modelIdx": 0,
+          "meta": {
+            "task_id": "aee3c745-32dd-4de5-87e7-e86fec9fbf6e",
+            "response_started_at": 1796064186.3123438,
+            "response_ended_at": 1796064186.707439
+          },
+          "user_id": "6372693a-06d6-4913-a129-b19d25e5c1bf",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_38b7a69f102b486abbcde34e",
+              "call_id": "fc_38b7a69f102b486abbcde34e",
+              "name": "list_available_skills",
+              "hidden": true,
+              "arguments": "{}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call_output",
+              "id": "fco_1881619fac8d4074b0c70430",
+              "call_id": "fc_38b7a69f102b486abbcde34e",
+              "output": [
+                {
+                  "type": "input_text",
+                  "text": "<available_skills>\n<skill>\n<id>dave-notes</id>\n<name>Dave's notes</name>\n<description>Left behind.</description>\n</skill>\n<skill>\n<id>house-style</id>\n<name>House style</name>\n<description>How every answer is formatted.</description>\n</skill>\n<skill>\n<id>trip-planner</id>\n<name>Trip planner</name>\n<description>Plans multi-city trips by train.</description>\n</skill>\n<skill>\n<id>uebersetzer</id>\n<name>\u00dcbersetzer \u65e5\u672c\u8a9e \ud83d\ude80</name>\n<description></description>\n</skill>\n</available_skills>"
+                }
+              ],
+              "status": "completed"
+            },
+            {
+              "type": "message",
+              "id": "msg_53f7ef3a90344dc694478e3f",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "From Wien Hauptbahnhof."
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "incomplete": true
+          }
+        }
+      }
+    }
+  },
+  "chat_file": {
+    "id": "38eb5177-cc95-4357-81c8-e22cfc880fff",
+    "filename": "packing.txt",
+    "text": "Packing list: umbrella, passport, a very old map of Vienna."
+  },
+  "feedback": {
+    "id": "12a71173-b978-4a7b-82a7-318201d9bac1",
+    "reason": "Accurate",
+    "rating": 1
+  },
+  "note": {
+    "id": "98ea9add-0bec-4ab9-bf4e-22dee697900c",
+    "title": "Groceries",
+    "md": "# Groceries\n\n- apples\n- *dark* chocolate",
+    "writers": [
+      "bob"
+    ]
+  },
+  "memories": {
+    "owner": "alice",
+    "contents": [
+      "Alice is allergic to peanuts.",
+      "Alice prefers window seats."
+    ]
+  },
+  "channel": {
+    "id": "1d1686ca-655b-4759-aeb8-7d4edaabebbc",
+    "name": "lighthouse",
+    "readers": [
+      "alice",
+      "bob"
+    ],
+    "message": {
+      "id": "490aedbf-5b1a-4403-a9ea-537740ebd3c6",
+      "content": "Who has the lighthouse key?"
+    },
+    "reply": {
+      "id": "b9017b68-b336-4750-bd98-28baccee63e4",
+      "content": "Behind the blue door."
+    },
+    "reaction": "thumbsup"
+  }
+}

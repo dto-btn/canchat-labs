@@ -9,10 +9,13 @@ the admin works on a data directory without accounts; `booted_again(...)` is suc
 on the data directory a first boot with other settings left behind. `with_legacy_config(...)`
 is one too, shared by the API and browser tests: its data directory starts with a legacy
 `config.json`, whose import at boot writes each key as a config row verbatim, ahead of the
-boot's repair of old row shapes. `serving(data_dir)` keeps the backend running on a data
-directory that already has accounts, and `restored_postgres(dump)` loads a `pg_dump` into an
-embedded Postgres for it to use. `release_data(archive, root)` unpacks a data set an older
-release wrote (`integration/migrations/upgrade_data/`), on its own database, ready to serve.
+boot's repair of old row shapes. `killed_when(data_dir, condition)` kills a boot outright
+once `condition()` holds, as a crash or an out-of-memory kill would. `serving(data_dir)` keeps
+the backend running on a data directory that already has accounts, with its process id and how
+long it took to answer `/health`, and
+`restored_postgres(dump)` loads a `pg_dump` into an embedded Postgres for it to use.
+`release_data(archive, root)` unpacks a data set an older release wrote
+(`integration/migrations/upgrade_data/`), on its own database, ready to serve.
 `manual_alembic(data_dir, ...)` runs the `alembic` command an operator runs by hand, which is
 also how a test builds a database as a release from before a migration left it.
 """
@@ -175,10 +178,40 @@ def boot_until_settled(
         _stop(process, scratch)
 
 
+def killed_when(
+    data_dir: Path,
+    condition: Callable[[], bool],
+    settings: dict[str, str] | None = None,
+    timeout: float = 180.0,
+) -> str:
+    """Start the backend on `data_dir` and kill it outright once `condition()` holds; its log.
+
+    Fails when the backend exits or answers `/health` first, since then nothing was interrupted.
+    """
+    process, base_url, scratch = _start(data_dir, None, settings or {})
+    try:
+        deadline = time.monotonic() + timeout
+        while not condition():
+            if process.poll() is not None or _answers_health(base_url):
+                pytest.fail(
+                    f"the backend got past the point to kill it at:\n{_read_log(scratch)[-3000:]}"
+                )
+            if time.monotonic() > deadline:
+                pytest.fail(f"the point to kill the backend at never came within {timeout:.0f}s")
+            time.sleep(0.05)
+        process.kill()
+        process.wait(timeout=30)
+        return _read_log(scratch)
+    finally:
+        _stop(process, scratch)
+
+
 @dataclass
 class RunningBackend:
     base_url: str
     scratch: Path
+    process_id: int
+    seconds_to_start: float  # from launch until /health answered
 
     def client(self, token: str | None = None) -> httpx.Client:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -199,15 +232,16 @@ def serving(
 
     `backend` defaults to the checkout under test; the seeding script passes an older release.
     """
+    launched = time.monotonic()
     process, base_url, scratch = _start(data_dir, backend, settings or {})
     try:
-        deadline = time.monotonic() + timeout
+        deadline = launched + timeout
         while not _answers_health(base_url):
             if process.poll() is not None or time.monotonic() > deadline:
                 tail = _read_log(scratch)[-4000:]
                 pytest.fail(f"the backend did not start on {data_dir}:\n{tail}")
             time.sleep(0.5)
-        yield RunningBackend(base_url=base_url, scratch=scratch)
+        yield RunningBackend(base_url, scratch, process.pid, time.monotonic() - launched)
     finally:
         _stop(process, scratch)
 
@@ -217,7 +251,7 @@ def restored_postgres(dump: Path, root: Path) -> Iterator[str]:
     """An embedded Postgres (`pgserver`) holding a plain `pg_dump`; yields its SQLAlchemy URL."""
     pgserver = pytest.importorskip("pgserver", reason="pgserver not installed")
     (root / "pgdata").mkdir(parents=True)
-    server = pgserver.get_server(str(root / "pgdata"), cleanup_mode=None)
+    server = pgserver.get_server(str(root / "pgdata"), cleanup_mode="stop")
     try:
         url = server.get_uri()
         psql = Path(pgserver.__file__).parent / "pginstall" / "bin" / "psql"

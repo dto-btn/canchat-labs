@@ -9,6 +9,8 @@ worded through the app's translations and clock, and dayjs follows the chosen la
 Since dev 9723b3a6a the automation's page is its editor and its Schedule row is the Schedule menu,
 which names only the kind, and in English whatever the language (open-webui/open-webui#34426,
 fix PR branch fix-automation-schedule-label-language). The list still words the whole schedule.
+Since dev 344491461 the page shows each schedule as a trigger card whose kind reads Schedule for
+every repeating rule and Once for a single run, so the page check reads that kind.
 
 The browser itself runs in English here, so only the language picked in Settings can make the
 page German.
@@ -26,6 +28,7 @@ import uuid
 import pytest
 from playwright.sync_api import Page, expect
 
+from harness import automations
 from harness.actors import Actor
 from harness.upstream import MOCK_MODEL_ID
 from utils.automations_page import automation_row
@@ -38,12 +41,12 @@ SCHEDULES = {
     "daily": (
         "DTSTART:20990101T090000\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0",
         "Täglich um 9:00",
-        "Täglich",
+        "Zeitplan",
     ),
     "weekly": (
         "DTSTART:20990101T081500\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=8;BYMINUTE=15",
         "Mo, Do um 8:15",
-        "Wöchentlich",
+        "Zeitplan",
     ),
     "once": (
         "DTSTART:20990303T104500\nRRULE:FREQ=DAILY;COUNT=1",
@@ -69,12 +72,11 @@ def create_automation(owner: Actor, rrule: str) -> dict:
     form = {
         "name": f"Hafenbericht {uuid.uuid4().hex[:6]}",
         "is_active": True,
-        "data": {
-            "prompt": f"Write the harbour report, batch {uuid.uuid4().hex[:6]}.",
-            "model_id": MOCK_MODEL_ID,
-            "rrule": rrule,
-            "target": {"type": "chat"},
-        },
+        "data": automations.data(
+            f"Write the harbour report, batch {uuid.uuid4().hex[:6]}.",
+            rrule=rrule,
+            target={"type": "chat"},
+        ),
     }
     with owner.client() as client:
         created = client.post("/api/v1/automations/create", json=form)
@@ -96,9 +98,9 @@ def test_a_schedule_is_worded_in_the_chosen_language(page_for, scheduler, kind):
     row.click()
     details = page_tab(page, automation["name"])
     expect(
-        details.get_by_text("Zeitplan", exact=True).locator("xpath=.."),
+        details.get_by_text(kind_name, exact=True),
         "the automation's page names its schedule in English (open-webui/open-webui#34426)",
-    ).to_contain_text(kind_name)
+    ).to_be_visible()
 
 
 def test_a_shared_chat_shows_its_date_in_the_chosen_language(page_for, make_user):

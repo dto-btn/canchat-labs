@@ -2,18 +2,22 @@
 
 * The header's Create opens the event editor; the title, day, times, location and description
   are saved as typed, in the browser's local time. An all-day event runs from midnight to the end
-  of the day, and clicking an empty day starts an event at nine that day.
+  of the day. Clicking an empty day in the month view opens that day, where clicking its nine
+  o'clock slot starts an event at nine that day.
 * Opening an event lets its owner change it or delete it, and the page shows the result.
 * The month, week and day views each show the events of the days they cover, and the arrows
   step the day view to the next day.
 * A repeating event made in the editor shows on every day its rule names: a weekly one every
   seventh day, a weekday one Monday to Friday in the browser's own zone, which the page hands to
   the server so the occurrences are expanded there.
-* The pencil beside a calendar in the sidebar (#34136) renames it and gives it another color; it
-  stays one calendar with its events.
-* Hiding a calendar in the sidebar hides its events; an event the model made with its calendar
-  tool shows at the local time it was given; another account sees an event only once its
+* Editing a calendar from the Calendars menu (#34136) renames it and gives it another color; it
+  stays one calendar with its events. Since dev bf182c104 the menu replaces the sidebar.
+* Hiding a calendar in the Calendars menu hides its events; an event the model made with its
+  calendar tool shows at the local time it was given; another account sees an event only once its
   calendar is shared with it.
+* A scheduled automation shows under Scheduled Tasks on the day and at the time of its next run,
+  and clicking it opens the automation; one started only by its webhook or only by hand does not
+  show. Since dev 00bc5c3dc an automation keeps its schedules among its triggers.
 * Saving a later occurrence of a repeating event moved the whole series to that day, issue
   #30970, fixed by PR #30971.
 * An event created from the header after 23:00 is saved ending a day late, issue
@@ -28,16 +32,19 @@
   home before.
 
 Discriminates: in a frontend build with the editor dropping the location on create, the all-day
-start taken from the time field, the edit saving the old title, the delete never sent, a clicked
-day starting at eight, the week view placing events by hour alone, "Weekly" saved as every other
-week, the page no longer sending the browser's zone and the sidebar toggle ignored, the matching
-test went red and the rest stayed green; in a backend copy with the calendar tool reading times
-as UTC the model's event test went red, and with calendars listed to their owners only the
-sharing test went red at the reader. The occurrence test fails on dev 176d31d1d, before PR #30971.
+start taken from the time field, the edit saving the old title, the delete never sent, the week
+view placing events by hour alone, "Weekly" saved as every other week, the page no longer sending
+the browser's zone and the calendar toggle ignored, the matching test went red and the rest
+stayed green; in a backend copy with the calendar tool reading times as UTC the model's event
+test went red, and with calendars listed to their owners only the sharing test went red at the
+reader. The occurrence test fails on dev 176d31d1d, before PR #30971.
 The late evening test is red on dev ebc6add67 (open-webui/open-webui#31994, fixed by 69a1c5732).
 Both refusal tests are red on dev ca8f451cc, whose page shows the calendar
 (open-webui/open-webui#32834). The rename test passes on dev 485103cde and fails in a frontend build
-whose edit dialog creates a new calendar instead of saving the one it opened.
+whose edit dialog creates a new calendar instead of saving the one it opened. The empty day test
+is red on dev c63565927, whose month view opened the editor on a clicked day instead of the day.
+The scheduled automation test passes on dev affe67b7d and fails in a backend copy whose calendar
+expands no schedule of an automation (no Backup on the calendar).
 """
 
 from __future__ import annotations
@@ -50,6 +57,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from harness import automations as auto
 from harness.actors import Actor
 from harness.calendar_api import (
     DAY_NS,
@@ -62,7 +70,16 @@ from harness.calendar_api import (
     to_ns,
 )
 from harness.tool_calls import run_tool
+from utils.calendar_menu import (
+    calendar_item,
+    close_menu,
+    make_calendar,
+    open_calendar_editor,
+    open_calendars_menu,
+    toggle_calendar,
+)
 from utils.calendar_month import day_button, days_showing
+from utils.calendar_time_grid import hour_slot
 from utils.page_tabs import expect_no_permission
 
 pytestmark = [pytest.mark.journey, pytest.mark.requires_browser, pytest.mark.requires_source]
@@ -123,9 +140,10 @@ def _days_showing(page: Page, title: str) -> list[int]:
     return days_showing(page, _chip(page, title))
 
 
-def _open_editor(page: Page, at: dt.time = dt.time(12)) -> Locator:
-    """The header's editor, opened at `at` today: its new event starts then."""
-    page.clock.set_fixed_time(dt.datetime.combine(dt.date.today(), at))
+def _open_editor(page: Page, at: dt.time = dt.time(12), zone: ZoneInfo | None = None) -> Locator:
+    """The header's editor, opened at `at` today in `zone` (the runner's by default): its new event
+    starts then."""
+    page.clock.set_fixed_time(dt.datetime.combine(dt.datetime.now(zone).date(), at, zone))
     page.goto("/calendar")
     page.get_by_role("button", name="Create", exact=True).click()
     editor = page.get_by_role("dialog")
@@ -230,12 +248,17 @@ def test_an_event_created_late_in_the_evening_ends_on_its_own_day(page_for, make
     assert _days_showing(page, title) == [21]
 
 
-def test_clicking_an_empty_day_starts_an_event_at_nine_that_day(page_for, make_user):
+def test_clicking_an_empty_day_opens_it_and_its_nine_oclock_slot_starts_an_event(
+    page_for, make_user
+):
     owner = make_user()
     title = _title("Call")
+    day = _this_month(20, 9).date()
     page = page_for(owner, path="/calendar")
 
-    day_button(page, _this_month(20, 9).date()).click()
+    day_button(page, day).click()
+    expect(page.get_by_text(day.strftime("%a, %B %-d, %Y"), exact=True)).to_be_visible()
+    hour_slot(page, day, 9).click()
     editor = page.get_by_role("dialog")
     editor.get_by_placeholder("Event title").fill(title)
     _no_reminder(editor)
@@ -303,7 +326,7 @@ def test_the_week_and_day_views_show_only_their_own_days(page_for, make_user):
     expect(_chip(page, today_title)).to_be_visible()
 
     _switch_view(page, "Month", "Week")
-    expect(page.get_by_text("1 AM", exact=True)).to_be_visible()
+    expect(hour_slot(page, today.date(), 1)).to_be_visible()
     expect(_chip(page, today_title)).to_have_count(1)
 
     _switch_view(page, "Week", "Day")
@@ -347,7 +370,7 @@ def test_a_weekday_event_stays_on_weekdays_in_a_browser_far_from_utc(page_for, m
     page = page_for(owner, **IN_TOKYO)
 
     # six in the morning in Tokyo is still Sunday in UTC and in Europe
-    editor = _open_editor(page)
+    editor = _open_editor(page, zone=TOKYO)
     editor.get_by_placeholder("Event title").fill(title)
     _fill_when(editor, first_monday, "06:00", "07:00")
     _repeat(editor, "Monday – Friday")
@@ -385,16 +408,12 @@ def test_saving_a_later_occurrence_keeps_the_series_start(page_for, make_user):
 # ---------------------------------------------------------------- calendars and sources
 
 
-def test_hiding_a_calendar_in_the_sidebar_hides_its_events(page_for, make_user):
+def test_hiding_a_calendar_in_the_menu_hides_its_events(page_for, make_user):
     owner = make_user()
     name, title = _title("Club"), _title("Match")
     page = page_for(owner, path="/calendar")
 
-    page.get_by_title("New calendar").click()
-    dialog = page.get_by_role("dialog")
-    dialog.get_by_placeholder("Calendar name").fill(name)
-    dialog.get_by_role("button", name="Create", exact=True).click()
-    expect(page.get_by_role("button", name=name)).to_be_visible()
+    make_calendar(page, name)
     with owner.client() as client:
         calendars = client.get("/api/v1/calendars/").json()
     calendar_id = next(calendar["id"] for calendar in calendars if calendar["name"] == name)
@@ -402,13 +421,13 @@ def test_hiding_a_calendar_in_the_sidebar_hides_its_events(page_for, make_user):
 
     page.reload()
     expect(_chip(page, title)).to_be_visible()
-    page.get_by_role("button", name=name).click()
+    toggle_calendar(page, name, shown=False)
     expect(_chip(page, title)).to_have_count(0)
-    page.get_by_role("button", name=name).click()
+    toggle_calendar(page, name, shown=True)
     expect(_chip(page, title)).to_be_visible()
 
 
-def test_a_calendar_renamed_and_recoloured_from_the_sidebar_keeps_its_events(page_for, make_user):
+def test_a_calendar_renamed_and_recoloured_from_the_menu_keeps_its_events(page_for, make_user):
     owner = make_user()
     name, new_name, title = _title("Club"), _title("Sailing club"), _title("Regatta")
     with owner.client() as client:
@@ -419,17 +438,16 @@ def test_a_calendar_renamed_and_recoloured_from_the_sidebar_keeps_its_events(pag
     page = page_for(owner, path="/calendar")
     expect(_chip(page, title)).to_be_visible()
 
-    row = page.get_by_role("button", name=name, exact=True).locator("xpath=..")
-    row.hover()
-    row.get_by_role("button", name="Edit", exact=True).click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_placeholder("Calendar name")).to_have_value(name)
+    dialog = open_calendar_editor(page, name)
     dialog.get_by_placeholder("Calendar name").fill(new_name)
     dialog.get_by_role("button", name="#22c55e", exact=True).click()
     dialog.get_by_role("button", name="Save", exact=True).click()
+    expect(dialog).to_be_hidden()
 
-    expect(page.get_by_role("button", name=new_name, exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    menu = open_calendars_menu(page)
+    expect(calendar_item(menu, new_name)).to_be_visible()
+    expect(calendar_item(menu, name)).to_have_count(0)
+    close_menu(page, menu)
     with owner.client() as client:
         calendars = client.get("/api/v1/calendars/").json()
     saved = [calendar for calendar in calendars if calendar["id"] == calendar_id]
@@ -481,6 +499,44 @@ def test_another_account_sees_an_event_only_once_its_calendar_is_shared(page_for
 
     reader_page = page_for(reader, path="/calendar")
     expect(_chip(reader_page, title)).to_be_visible()
+
+
+def test_a_scheduled_automation_shows_under_scheduled_tasks_and_opens_its_page(
+    page_for, make_user, admin, preserve
+):
+    preserve("permissions")
+    with admin.client() as client:
+        permissions = client.get("/api/v1/users/default/permissions").json()
+        permissions["features"]["automations"] = True
+        granted = client.post("/api/v1/users/default/permissions", json=permissions)
+    assert granted.status_code == 200, granted.text
+    owner = make_user()
+    tomorrow = dt.datetime.now(TOKYO).date() + dt.timedelta(days=1)
+    once = f"DTSTART:{tomorrow:%Y%m%d}T101500\nRRULE:FREQ=DAILY;COUNT=1"
+    names = {kind: _title(kind) for kind in ("Backup", "Deploy hook", "Ad hoc")}
+    triggers = {
+        "Backup": [auto.schedule(once), auto.webhook()],
+        "Deploy hook": [auto.webhook()],
+        "Ad hoc": [],
+    }
+    with owner.client() as client:
+        set_timezone(client, "Asia/Tokyo")
+        made = {
+            kind: auto.create(
+                client, auto.form("Check the backups.", name=names[kind], triggers=triggers[kind])
+            )
+            for kind in names
+        }
+
+    page = page_for(owner, path="/calendar", **IN_TOKYO)
+
+    backup = _chip(page, names["Backup"])
+    expect(backup).to_have_text(re.compile(rf"^\s*10:15\W*AM\s*{names['Backup']}\s*$"))
+    assert _days_showing(page, names["Backup"]) == [tomorrow.day]
+    for kind in ("Deploy hook", "Ad hoc"):
+        expect(_chip(page, names[kind])).to_have_count(0)
+    backup.click()
+    expect(page).to_have_url(re.compile(rf"/automations/{made['Backup']['id']}$"))
 
 
 # ---------------------------------------------------------------- calendar not available

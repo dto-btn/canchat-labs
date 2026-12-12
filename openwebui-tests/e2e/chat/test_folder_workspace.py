@@ -9,7 +9,9 @@ chat, and the Filter menu's Tags entry then narrows the list to the chats carryi
 search narrows the list to chats whose title or messages match. A member who may only read the
 shared folder sees the owner's chats with neither a status menu nor a tag control. Since 6a0223a88
 a new folder has no statuses, and its Statuses dialog suggests five ready-made ones (Backlog, To
-do, In progress, Waiting, Done); a picked one is saved as the folder's own. Since 6378f94a6 the
+do, In progress, Waiting, Done); a picked one is saved as the folder's own. Since 871159e7d the
+dialog also saves where "No status" sits, as a nameless `{"id": "none"}` entry among them.
+Since 6378f94a6 the
 page's section switch shows the folder's automations: a member who may write pauses one with its
 Active switch, which a reading member finds disabled, and a chat an automation made carries the
 "Made by an automation" mark.
@@ -59,6 +61,11 @@ turns the badge test red (the badge reads 1); a new automation always filed outs
 turns the creating test red; the runs of an automation readable only with write access turn the
 run test red (the reader sees no run); and the listed tags carrying no colour together with a
 status route that stores nothing turn the tag colour and tag rows tests red.
+
+0.13.5 coverage: on a board with priorities as columns and statuses as rows, one drag of a card
+to another cell stores both the cell's status and its priority and the card stays there after a
+reload. Discriminates: passes on the dev 0540fd80d build; with that build on a backend copy whose
+priority route stores nothing it fails (the status moves, the priority stays none).
 """
 
 from __future__ import annotations
@@ -72,13 +79,21 @@ from typing import Iterator
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from harness import automations
 from harness import upstream as reply
 from harness.actors import Actor
 from harness.backends import wait_until
 from harness.chat import send_message
 from harness.knowledge_bases import add_text_file, knowledge_base
 from harness.upstream import MOCK_MODEL_ID
-from utils.automations_page import automation_page, run_entries, wait_until_loaded
+from utils.automations_page import (
+    automation_page,
+    dialog_name_box,
+    expect_no_runs,
+    run_entries,
+    show_run_history,
+    wait_until_loaded,
+)
 from utils.chat_surface import open_sidebar, start_on_folder_page
 from utils.chat_ui import expect_reply
 from utils.folder_page import folder_chat, folder_page
@@ -140,6 +155,18 @@ def _stored_status(owner: Actor, folder_id: str, chat_id: str) -> str | None:
     return chat["status"]
 
 
+def _saved_statuses(owner: Actor, folder_id: str) -> list[dict]:
+    """The folder's own statuses as stored, without the entry marking where "No status" sits."""
+    with owner.client() as client:
+        folder = client.get(f"/api/v1/folders/{folder_id}")
+    assert folder.status_code == 200, folder.text
+    entries = folder.json()["meta"]["statuses"]
+    markers = [entry for entry in entries if entry.get("id") == "none"]
+    assert all(entry == {"id": "none"} for entry in markers), entries
+    assert len(markers) <= 1, entries
+    return [entry for entry in entries if entry.get("id") != "none"]
+
+
 def _status_button(page: Page, title: str) -> Locator:
     return page.get_by_role("button", name=re.compile(f"^Status for {re.escape(title)}: "))
 
@@ -169,9 +196,8 @@ def test_a_status_added_in_the_dialog_is_picked_for_a_chat_and_kept(page_for, ma
         page.get_by_role("menuitemradio", name="Underway").click()
     assert saved.value.status == 200, saved.value.text()
 
-    with owner.client() as client:
-        statuses = client.get(f"/api/v1/folders/{folder_id}").json()["meta"]["statuses"]
-    assert [status["name"] for status in statuses] == ["Underway"], statuses
+    statuses = _saved_statuses(owner, folder_id)
+    assert [status.get("name") for status in statuses] == ["Underway"], statuses
     assert _stored_status(owner, folder_id, chat_id) == statuses[0]["id"]
     page.reload()
     expect(_status_button(page, "Hull survey")).to_have_attribute(
@@ -308,9 +334,8 @@ def test_a_new_folders_statuses_dialog_suggests_the_ready_made_statuses(page_for
         page.get_by_role("menuitemradio", name="In progress", exact=True).click()
 
     assert saved.value.status == 200, saved.value.text()
-    with owner.client() as client:
-        statuses = client.get(f"/api/v1/folders/{folder_id}").json()["meta"]["statuses"]
-    assert [status["name"] for status in statuses] == ["In progress"], statuses
+    statuses = _saved_statuses(owner, folder_id)
+    assert [status.get("name") for status in statuses] == ["In progress"], statuses
     assert _stored_status(owner, folder_id, chat_id) == statuses[0]["id"]
     expect(_status_button(page, "Net mending")).to_have_attribute(
         "aria-label", re.compile(r": In progress")
@@ -349,11 +374,9 @@ def _automation(owner: Actor, folder_id: str, name: str) -> Iterator[dict]:
                 "name": name,
                 "is_active": True,
                 "folder_id": folder_id,
-                "data": {
-                    "prompt": f"Count the boats, batch {uuid.uuid4().hex[:6]}.",
-                    "model_id": MOCK_MODEL_ID,
-                    "rrule": SCHEDULE,
-                },
+                "data": automations.data(
+                    f"Count the boats, batch {uuid.uuid4().hex[:6]}.", rrule=SCHEDULE
+                ),
             },
         )
         assert created.status_code == 200, created.text
@@ -412,7 +435,10 @@ def test_a_chat_made_by_an_automation_is_marked_in_the_folders_list(
 
     with _automation(owner, folder_id, name) as automation:
         upstream.queue(
-            reply.text("Low water at six.", match=reply.answering(automation["data"]["prompt"]))
+            reply.text(
+                "Low water at six.",
+                match=reply.answering(automations.action_of(automation)["prompt"]),
+            )
         )
         with owner.client() as client:
             started = client.post(f"/api/v1/automations/{automation['id']}/run")
@@ -786,6 +812,55 @@ def test_a_board_with_tag_rows_files_each_card_by_status_and_tag(page_for, make_
     expect(folder_chat(_lane(board, "To do", "Untagged"), "Varnish the oar")).to_be_visible()
 
 
+def _stored_status_and_priority(owner: Actor, folder_id: str, chat_id: str) -> tuple:
+    with owner.client() as client:
+        listed = client.get(
+            f"/api/v1/folders/{folder_id}/shared/chats", params={"workspace": "true", "page": 1}
+        )
+    assert listed.status_code == 200, listed.text
+    [chat] = [chat for chat in listed.json()["chats"] if chat["id"] == chat_id]
+    return chat["status"], chat["priority"]
+
+
+def test_one_drag_on_a_priority_by_status_board_sets_both(page_for, make_user):
+    owner = make_user()
+    folder_id = _folder(owner, [TODO, DONE])
+    chat_id = _chat(owner, folder_id, "Caulk the deck")
+    _file(owner, folder_id, chat_id, TODO["id"])
+    # the board shows a status's row only while some chat holds it
+    _file(owner, folder_id, _chat(owner, folder_id, "Bail the bilge"), DONE["id"])
+    page = page_for(owner, path=f"/folders/{folder_id}")
+    expect(folder_chat(page, "Caulk the deck")).to_be_visible()
+
+    board = _show_board(page)
+    _arrange(page, "Columns", "Priority")
+    _arrange(page, "Rows", "Status")
+    card = _lane(board, "No priority", "To do").get_by_role("article")
+    expect(card).to_have_count(1)
+    expect(folder_chat(_lane(board, "No priority", "Done"), "Bail the bilge")).to_be_visible()
+    expect(_lane(board, "Urgent", "Done").get_by_role("article")).to_have_count(0)
+
+    with (
+        page.expect_response(
+            lambda response: (
+                response.request.method == "PATCH" and response.url.endswith("/priority")
+            )
+        ) as ranked,
+        _status_saved(page) as saved,
+    ):
+        card.drag_to(_lane(board, "Urgent", "Done"))
+    assert saved.value.status == 200, saved.value.text()
+    assert ranked.value.status == 200, ranked.value.text()
+
+    stored = _stored_status_and_priority(owner, folder_id, chat_id)
+    assert stored == (DONE["id"], "urgent"), f"one drop did not set status and priority: {stored}"
+    expect(folder_chat(_lane(board, "Urgent", "Done"), "Caulk the deck")).to_be_visible()
+    page.reload()
+    board = page.get_by_label("Conversation board")
+    expect(folder_chat(_lane(board, "Urgent", "Done"), "Caulk the deck")).to_be_visible()
+    expect(_lane(board, "No priority", "To do").get_by_role("article")).to_have_count(0)
+
+
 @pytest.fixture
 def tool_approval_on(admin, preserve) -> None:
     preserve(CHAT_CONFIG)
@@ -1027,8 +1102,8 @@ def test_a_writing_member_creates_an_automation_from_the_shared_folders_page(
     picker = page.get_by_role("menu")
     picker.get_by_role("textbox", name="Search a model").fill(MOCK_MODEL_ID)
     picker.get_by_role("menuitem", name=MOCK_MODEL_ID).click()
+    dialog_name_box(creating).fill(name)
     creating.get_by_role("textbox", name="Instructions").fill(prompt)
-    creating.get_by_role("textbox", name="Automation title").fill(name)
     with page.expect_response(
         lambda response: (
             response.request.method == "POST" and response.url.endswith("/automations/create")
@@ -1041,7 +1116,7 @@ def test_a_writing_member_creates_an_automation_from_the_shared_folders_page(
     row = folder_page(page).get_by_role("list", name="Automations").get_by_role("listitem")
     expect(row.filter(has_text=name)).to_contain_text("Not run yet")
     stored = created.value.json()
-    assert (stored["folder_id"], stored["data"]["prompt"]) == (folder_id, prompt), (
+    assert (stored["folder_id"], automations.action_of(stored)["prompt"]) == (folder_id, prompt), (
         f"the automation made on the folder page did not land in the folder: {stored}"
     )
     owners_page = page_for(owner, path=f"/folders/{folder_id}")
@@ -1060,20 +1135,24 @@ def test_a_writing_member_runs_the_folders_automation_and_a_reader_sees_the_run(
 
     with _automation(owner, folder_id, name) as automation:
         upstream.queue(
-            reply.text("Four ferries.", match=reply.answering(automation["data"]["prompt"]))
+            reply.text(
+                "Four ferries.", match=reply.answering(automations.action_of(automation)["prompt"])
+            )
         )
         page = page_for(writer, path=f"/folders/{folder_id}")
         opened = _open_from_section(page, name)
-        expect(run_entries(page)).to_have_count(0)
+        expect_no_runs(page)
         opened.get_by_role("button", name="Run now", exact=True).click()
         expect(page.get_by_text("Automation triggered")).to_be_visible()
         _wait_for_run(writer, automation["id"])
         page.reload()
+        show_run_history(page)
         expect(run_entries(page)).to_have_count(1)
         expect(run_entries(page)).to_contain_text("Ran")
 
         readers_page = page_for(reader, path=f"/folders/{folder_id}")
         readers_view = _open_from_section(readers_page, name)
+        show_run_history(readers_page)
         expect(run_entries(readers_page)).to_have_count(1)
         expect(run_entries(readers_page)).to_contain_text("Ran")
         expect(readers_view.get_by_role("button", name="Run now")).to_have_count(0)

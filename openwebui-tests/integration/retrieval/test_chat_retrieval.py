@@ -3,10 +3,12 @@
 A file attached to a chat is cut into chunks when it is uploaded; each question then embeds the
 question, takes the `TOP_K` nearest chunks and wraps them in the RAG template ahead of the
 question, and the reply keeps them as citations. Full context sends every chunk, and bypassing
-embedding sends the whole text without embedding the question at all. Hybrid search reranks the
-candidates and drops those under the relevance threshold; an external reranker, when set, is the
-one that scores them, and `TOP_K_RERANKER` keeps its best. Chunk overlap repeats text between
-neighbouring chunks, and a minimum chunk size merges small markdown sections.
+embedding sends the whole text without embedding the question at all. A file sent whole arrives
+as every paragraph in order, each after the `[N#P]` marker the model cites it by (376e77cee),
+with nothing else added. Hybrid search reranks the candidates and drops those under the relevance
+threshold; an external reranker, when set, is the one that scores them, and `TOP_K_RERANKER`
+keeps its best. Chunk overlap repeats text between neighbouring chunks, and a minimum chunk size
+merges small markdown sections.
 
 The instance embeds through a local service whose vectors follow a few keywords, so a question
 about herons is nearest the chunks about herons and nothing else; a local service also plays the
@@ -15,7 +17,9 @@ calling gets the file as a reference to read through its tools, and nothing is r
 Files under `RAG_FULL_TEXT_THRESHOLD` go whole, so the threshold is off here except in the
 threshold tests: since 98f7a6146 a file of up to that many characters is sent whole and one
 character more is searched by its chunks, while a knowledge base is searched whatever its files
-measure (d43759c2c).
+measure (d43759c2c). With `RAG_FULL_TEXT_THRESHOLD_TYPE` set to `token` (v0.13.5) the threshold
+counts tiktoken tokens instead. A source keeps the `<source id>` number it got for the whole
+conversation, so a later turn numbers a file new to it after the earlier ones (v0.13.5).
 
 Discriminates: in a backend copy, the files handler asking for `TOP_K` + 1 chunks turned both
 top-k tests red; `get_all_items_from_collections` returning nothing turned the full context test
@@ -26,7 +30,10 @@ test red; the character splitter built without `chunk_overlap` turned the overla
 `merge_docs_to_target_size` returning its input turned the minimum size test red. On dev
 f659c0d12: the file threshold ignored turned the at-the-threshold case red, counted in bytes or
 compared with `<` turned it red as well, and every knowledge base sent whole turned the knowledge
-base test red.
+base test red. On dev 4dc058bbb: the marked paragraphs dropping the last one, or joined by a
+single line break, turned the full, bypass and at-the-threshold tests red. On dev 1c7d79a6e:
+the threshold always counting characters turned the at-the-threshold case in tokens red, and the
+earlier turns' sources not seeding the chat's numbers turned the conversation numbering test red.
 
 The failing reranker test pins fix 8d7b71f6c (PR open-webui/open-webui#33701): the default server
 log held every question sent to an external reranker and, when it failed, its address. It passes
@@ -38,6 +45,8 @@ log does not name the file a search found (open-webui/open-webui#34129). They fa
 """
 
 from __future__ import annotations
+
+import re
 
 import pytest
 
@@ -52,6 +61,8 @@ from harness.keyword_embeddings import (
 )
 from harness.knowledge_bases import add_text_file, knowledge_base
 from harness.listener import ReceivedRequest, json_answer, listening
+from harness.tiktoken_encoding import require_default_encoding
+from harness.tool_calls import without_paragraph_markers
 from harness.web_retrieval import RETRIEVAL_CONFIG
 
 pytestmark = [
@@ -128,13 +139,18 @@ def upload(client, filename: str, text: str) -> str:
     return uploaded.json()["id"]
 
 
+def sent_text(ranked) -> str:
+    """Every message of the last request the model got, as one text."""
+    sent = ranked.upstream.chat_requests()[-1]["messages"]
+    return "\n".join(str(entry.get("content")) for entry in sent)
+
+
 def ask_about(ranked, actor, question: str, files: list[dict]) -> tuple[str, dict]:
     """Ask with `files` attached; returns what the model was sent and the stored reply."""
     ranked.upstream.queue(reply.text("noted", match=reply.answering(question)))
     with actor.client() as client:
         _, message = ask(client, question, files=files)
-    sent = ranked.upstream.chat_requests()[-1]["messages"]
-    return "\n".join(str(entry.get("content")) for entry in sent), message
+    return sent_text(ranked), message
 
 
 def attached_file(actor, text: str = FIELD_NOTES, filename: str = "field-notes.txt") -> dict:
@@ -145,6 +161,18 @@ def attached_file(actor, text: str = FIELD_NOTES, filename: str = "field-notes.t
 
 def paragraphs_in(sent: str) -> set[str]:
     return {paragraph for paragraph in PARAGRAPHS if paragraph in sent}
+
+
+SOURCE_RE = re.compile(r"<source\s(?P<attributes>[^>]*)>(?P<body>.*?)</source>", re.DOTALL)
+
+
+def source_text(sent: str, filename: str) -> str:
+    """The text the context holds for `filename`, without the `[N#P] ` paragraph markers."""
+    name = f' name="{filename}"'
+    sources = [match for match in SOURCE_RE.finditer(sent) if name in match["attributes"]]
+    assert len(sources) == 1, f"expected {filename} as one source in the context: {sent}"
+    source_id = re.search(r'\bid="([^"]+)"', sources[0]["attributes"])[1]
+    return without_paragraph_markers(sources[0]["body"], source_id)
 
 
 def assert_found_files_kept_out_of(logged: str) -> None:
@@ -191,7 +219,9 @@ def test_a_file_attached_in_full_sends_its_whole_text(ranked, settings, reader):
 
     sent, _ = ask_about(ranked, reader, "Tell me about the heron.", [notes])
 
-    assert FIELD_NOTES in sent
+    assert source_text(sent, "field-notes.txt") == FIELD_NOTES, (
+        f"the file was not sent whole: {sent}"
+    )
 
 
 def test_bypassing_embedding_sends_the_text_without_embedding_the_question(
@@ -203,7 +233,9 @@ def test_bypassing_embedding_sends_the_text_without_embedding_the_question(
 
     sent, _ = ask_about(ranked, reader, "Anything about otters?", [notes])
 
-    assert FIELD_NOTES in sent
+    assert source_text(sent, "field-notes.txt") == FIELD_NOTES, (
+        f"the file was not sent whole: {sent}"
+    )
     assert embedded_texts(embedder)[embedded_before:] == [], "the question was embedded"
 
 
@@ -235,23 +267,35 @@ CAFE = "Ébène's café opens by the weir at seven."
 NOTES_WITH_CAFE = f"{FIELD_NOTES}\n\n{CAFE}"
 
 
+def notes_size(threshold_type: str) -> int:
+    if threshold_type == "token":
+        return len(require_default_encoding().encode(NOTES_WITH_CAFE))
+    return len(NOTES_WITH_CAFE)
+
+
+@pytest.mark.parametrize("threshold_type", ["", "token"], ids=["characters", "tokens"])
 @pytest.mark.parametrize(
-    ("over", "whole"), [(0, True), (1, False)], ids=["at the threshold", "one character over"]
+    ("over", "whole"), [(0, True), (1, False)], ids=["at the threshold", "one unit over"]
 )
-def test_a_file_up_to_the_full_text_threshold_is_sent_whole(ranked, settings, reader, over, whole):
-    # the threshold counts characters: in bytes this file is over it in both cases
+def test_a_file_up_to_the_full_text_threshold_is_sent_whole(
+    ranked, settings, reader, threshold_type, over, whole
+):
+    # in characters the file is over it in bytes, in tokens it is over it in characters
     settings(
         TOP_K=2,
         RAG_FULL_CONTEXT=False,
         ENABLE_RAG_HYBRID_SEARCH=False,
-        RAG_FULL_TEXT_THRESHOLD=len(NOTES_WITH_CAFE) - over,
+        RAG_FULL_TEXT_THRESHOLD=notes_size(threshold_type) - over,
+        RAG_FULL_TEXT_THRESHOLD_TYPE=threshold_type,
     )
     notes = attached_file(reader, NOTES_WITH_CAFE, "cafe-notes.txt")
 
     sent, _ = ask_about(ranked, reader, "Where does the heron hunt?", [notes])
 
     if whole:
-        assert NOTES_WITH_CAFE in sent, f"a file at the threshold was not sent whole: {sent}"
+        assert source_text(sent, "cafe-notes.txt") == NOTES_WITH_CAFE, (
+            f"a file at the threshold was not sent whole: {sent}"
+        )
     else:
         assert CAFE not in sent and paragraphs_in(sent) == HERON_PARAGRAPHS, (
             f"a file over the threshold was not searched by its chunks: {sent}"
@@ -364,6 +408,64 @@ def test_the_reply_cites_the_file_and_its_chunks(ranked, settings, reader):
     assert set(source["document"]) == HERON_PARAGRAPHS
     assert {entry["file_id"] for entry in source["metadata"]} == {notes["id"]}
     assert {entry["name"] for entry in source["metadata"]} == {"field-notes.txt"}
+
+
+def source_numbers(sent: str, filename: str) -> set[str]:
+    """The `<source id>` numbers the context gives `filename`."""
+    name = f' name="{filename}"'
+    return {
+        re.search(r'\bid="([^"]+)"', match["attributes"])[1]
+        for match in SOURCE_RE.finditer(sent)
+        if name in match["attributes"]
+    }
+
+
+def stored_numbers(message: dict) -> dict[str, set[int]]:
+    """The citation numbers the stored reply keeps for each file it cites."""
+    return {
+        source["source"]["name"]: set(source.get("citation_ids") or [])
+        for source in message["sources"]
+    }
+
+
+def test_a_source_keeps_its_number_for_the_whole_conversation(ranked, settings, reader):
+    settings(TOP_K=2, RAG_FULL_CONTEXT=False, ENABLE_RAG_HYBRID_SEARCH=False)
+    field_notes = attached_file(reader)
+    bank_notes = attached_file(reader, PARAGRAPHS[1], "bank-notes.txt")
+    first_question, second_question = "Where does the heron hunt?", "And what do the otters do?"
+
+    ranked.upstream.queue(reply.text("noted", match=reply.answering(first_question)))
+    with reader.client() as client:
+        first_turn, first_reply = ask(client, first_question, files=[field_notes])
+    first_sent = sent_text(ranked)
+    # the new file comes first, so numbering by position in this turn would give it 1
+    ranked.upstream.queue(reply.text("noted again", match=reply.answering(second_question)))
+    with reader.client() as client:
+        _, second_reply = ask(
+            client,
+            second_question,
+            chat_id=first_turn.chat_id,
+            parent_id=first_turn.assistant_message_id,
+            history=[
+                {"role": "user", "content": first_question},
+                {"role": "assistant", "content": "noted"},
+            ],
+            files=[bank_notes, field_notes],
+        )
+    second_sent = sent_text(ranked)
+
+    assert source_numbers(first_sent, "field-notes.txt") == {"1"}, first_sent
+    assert stored_numbers(first_reply) == {"field-notes.txt": {1}}, first_reply["sources"]
+    assert source_numbers(second_sent, "field-notes.txt") == {"1"}, (
+        f"the file cited as source 1 in the first turn got another number in the second: "
+        f"{second_sent}"
+    )
+    assert source_numbers(second_sent, "bank-notes.txt") == {"2"}, (
+        f"the file new in the second turn did not take the next number: {second_sent}"
+    )
+    assert stored_numbers(second_reply) == {"field-notes.txt": {1}, "bank-notes.txt": {2}}, (
+        f"the stored citations do not keep the conversation's numbers: {second_reply['sources']}"
+    )
 
 
 def test_a_custom_rag_template_frames_the_context(ranked, settings, reader):
