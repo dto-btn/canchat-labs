@@ -28,6 +28,7 @@ openwebui/backend/requirements*.lock
 # Ignore unmanaged upstream frontend configuration
 openwebui/vite.config.ts
 openwebui/svelte.config.js
+openwebui/tsconfig.json
 
 # Ignore local build workspace
 .build/

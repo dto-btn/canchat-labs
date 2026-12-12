@@ -108,7 +108,7 @@ RUN npm --version && npm ci
 COPY openwebui/ ./
 
 # Apply centrally managed frontend configuration
-COPY vite.config.ts ./
+COPY vite.config.ts tsconfig.json ./
 
 # Copy centrally managed Rust manifests for artifact verification
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./

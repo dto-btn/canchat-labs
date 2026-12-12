@@ -10,7 +10,9 @@ on:
       - "openwebui-tests/frontend/**"
       - "openwebui-tests/COVERED_RELEASE"
       - "upstream.json"
+      - "vite.config.ts"
       - "vitest.config.ts"
+      - "tsconfig.json"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -18,7 +20,6 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/pr-frontend.yaml"
-      - "vite.config.ts"
   workflow_dispatch:
 
 permissions: {}
@@ -80,22 +81,31 @@ jobs:
           mkdir -p .build/openwebui
           mkdir -p .build/openwebui-tests
 
+          # Copy upstream application without unmanaged configuration.
           rsync -a \
             --exclude='node_modules/' \
             --exclude='/.svelte-kit/' \
             --exclude='/build/' \
+            --exclude='/package.json' \
+            --exclude='/package-lock.json' \
+            --exclude='/.npmrc' \
+            --exclude='/vite.config.ts' \
+            --exclude='/svelte.config.js' \
+            --exclude='/tsconfig.json' \
             openwebui/ .build/openwebui/
 
+          # Copy upstream test suite.
           rsync -a \
             --exclude='node_modules/' \
             openwebui-tests/ .build/openwebui-tests/
 
+          # Apply centrally managed workspace configuration.
           cp package.json vitest.config.ts .build/
 
-          cp package.json vite.config.ts .build/openwebui/
+          # Apply centrally managed application configuration.
+          cp package.json vite.config.ts tsconfig.json .build/openwebui/
 
-          rm -f .build/openwebui/svelte.config.js
-
+          # Link centrally installed dependencies.
           ln -s ../node_modules .build/node_modules
           ln -s ../node_modules .build/openwebui/node_modules
 
@@ -127,6 +137,7 @@ jobs:
         with:
           name: frontend-coverage
           path: .build/coverage/
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
