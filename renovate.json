@@ -49,6 +49,36 @@
   ],
   "packageRules": [
     {
+      "description": "Preserve Vite 6 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite"],
+      "allowedVersions": "<7.0.0"
+    },
+    {
+      "description": "Preserve Svelte Vite plugin 5 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sveltejs/vite-plugin-svelte"],
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "description": "Preserve Vitest 4 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/*"],
+      "allowedVersions": "<5.0.0"
+    },
+    {
+      "description": "Preserve TypeScript 5 compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "description": "Preserve Vite static copy plugin compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite-plugin-static-copy"],
+      "allowedVersions": "<3.0.0"
+    },
+    {
       "description": "Preserve HTTPX compatibility with weaviate-client",
       "matchManagers": ["pep621"],
       "matchPackageNames": ["httpx"],
