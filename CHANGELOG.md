@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/dto-btn/canchat-labs/compare/v0.1.9...v0.2.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **upstream:** import Open WebUI v0.13.5 and matching tests ([#184](https://github.com/dto-btn/canchat-labs/issues/184))
+
+### Bug Fixes
+
+* **deps:** update authentication and cryptography ([#165](https://github.com/dto-btn/canchat-labs/issues/165)) ([beb6231](https://github.com/dto-btn/canchat-labs/commit/beb6231f69129d1dcd118a8271ce40c747dbd8eb))
+* **deps:** update charts and visualization ([#166](https://github.com/dto-btn/canchat-labs/issues/166)) ([29f82e7](https://github.com/dto-btn/canchat-labs/commit/29f82e7e286d91d622b65bff6aa7420e6a7e621a))
+* **deps:** update dependency regex to v2026.11.23 ([#169](https://github.com/dto-btn/canchat-labs/issues/169)) ([511f4ab](https://github.com/dto-btn/canchat-labs/commit/511f4ab77d726b5db8e0e293c1041ceb9e793387))
+* **deps:** update internationalization ([#161](https://github.com/dto-btn/canchat-labs/issues/161)) ([857bb5a](https://github.com/dto-btn/canchat-labs/commit/857bb5aac1b7c679733141804c3b7b4ad8073d55))
+* **deps:** update vector databases and search ([#173](https://github.com/dto-btn/canchat-labs/issues/173)) ([bf89513](https://github.com/dto-btn/canchat-labs/commit/bf8951378b065573bcc4eb03d384a4688d3b82ef))
+* integrated tests ([#183](https://github.com/dto-btn/canchat-labs/issues/183)) ([b2c0081](https://github.com/dto-btn/canchat-labs/commit/b2c0081ce38b062f7160e2b2b0c9395208a5d8fc))
+* **upstream:** import Open WebUI v0.13.5 and matching tests ([#184](https://github.com/dto-btn/canchat-labs/issues/184)) ([e3e6690](https://github.com/dto-btn/canchat-labs/commit/e3e66902a0d48091b6eb679315405bc91322935c))
+
+
+### Maintenance
+
+* **deps:** update code quality ([#167](https://github.com/dto-btn/canchat-labs/issues/167)) ([9cf80a4](https://github.com/dto-btn/canchat-labs/commit/9cf80a45043baa7d1b7341ee962d2496dad55eb9))
+
 ## [0.1.9](https://github.com/dto-btn/canchat-labs/compare/v0.1.8...v0.1.9) (2026-12-07)
 
 
