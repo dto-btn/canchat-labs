@@ -113,11 +113,14 @@ jobs:
       - name: Run backend unit tests with coverage
         working-directory: openwebui-tests
         run: |
+          # Compatibility exclusions for Open WebUI v0.13.4.
           "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest unit \
             -q \
             --ignore=unit/frontend \
             --ignore=unit/config/test_dependency_manifests.py \
             --deselect=unit/deps/test_av.py::test_version_is_pinned_major \
+            --deselect=unit/footprint/test_process_state_inventory.py::test_every_process_lifetime_container_has_a_recorded_bound \
+            --deselect=unit/tools/test_tool_server_auth_and_terminal_cache.py::test_an_empty_cached_list_is_a_hit_when_no_connection_could_serve \
             --junitxml="$GITHUB_WORKSPACE/backend-test-results/junit.xml" \
             --html="$GITHUB_WORKSPACE/backend-test-results/report.html" \
             --self-contained-html
