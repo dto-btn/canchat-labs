@@ -160,11 +160,11 @@ jobs:
             --gitleaks-ignore-path=/tmp \
             --exit-code=1
 
-      - name: Comment on pull request
+      - name: Replace secret scan PR comment
         if: >-
-          failure() &&
-          (steps.trufflehog.outcome == 'failure' ||
-           steps.gitleaks.outcome == 'failure') &&
+          !cancelled() &&
+          (steps.trufflehog.outcome == 'success' ||
+           steps.trufflehog.outcome == 'failure') &&
           github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -173,6 +173,33 @@ jobs:
           GITLEAKS_OUTCOME: ${{ steps.gitleaks.outcome }}
         run: |
           set -euo pipefail
+
+          # Remove previous comments, including those created before the marker was added.
+          comment_ids="$(
+            gh api \
+              "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              --paginate \
+              --jq '.[]
+                | select(.user.login == "github-actions[bot]")
+                | select((.body // "") | (
+                    startswith("<!-- canchat-secret-scan -->") or
+                    (startswith("## Secret Scan Summary") and
+                     contains("Powered by [TruffleHog]") and
+                     contains("[Gitleaks]"))
+                  ))
+                | .id'
+          )"
+
+          if [ -n "$comment_ids" ]; then
+            while IFS= read -r comment_id; do
+              [ -z "$comment_id" ] && continue
+              gh api \
+                --method DELETE \
+                "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}"
+            done <<< "$comment_ids"
+          else
+            echo "No previous secret scan comments found."
+          fi
 
           scanner_status() {
             case "$1" in
@@ -185,9 +212,18 @@ jobs:
           TRUFFLEHOG_STATUS="$(scanner_status "$TRUFFLEHOG_OUTCOME")"
           GITLEAKS_STATUS="$(scanner_status "$GITLEAKS_OUTCOME")"
 
+          if [[ "$TRUFFLEHOG_OUTCOME" == "success" && "$GITLEAKS_OUTCOME" == "success" ]]; then
+            SUMMARY="**Both secret scanners passed.** No potential secrets were reported."
+          elif [[ "$TRUFFLEHOG_OUTCOME" == "failure" || "$GITLEAKS_OUTCOME" == "failure" ]]; then
+            SUMMARY="**Potential secrets detected or scan failed.** Please review the incoming commits before merging."
+          else
+            SUMMARY="**Secret scanning incomplete.** Review the workflow results before merging."
+          fi
+
           gh pr comment "$PR_NUMBER" \
             --repo "$GITHUB_REPOSITORY" \
             --body "$(cat <<EOF
+          <!-- canchat-secret-scan -->
           ## Secret Scan Summary
 
           | Scanner | Status |
@@ -197,9 +233,7 @@ jobs:
           | Credential verification | Disabled |
           | Scan scope | Incoming commits |
 
-          **Potential secrets detected or scan failed.**
-
-          Please review the incoming commits before merging.
+          $SUMMARY
 
           [View workflow results]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
 

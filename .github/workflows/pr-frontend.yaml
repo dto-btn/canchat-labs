@@ -1,3 +1,4 @@
+---
 name: Frontend CI Tests
 
 on:
@@ -6,6 +7,10 @@ on:
       - main
     paths:
       - "openwebui/**"
+      - "openwebui-tests/frontend/**"
+      - "openwebui-tests/COVERED_RELEASE"
+      - "upstream.json"
+      - "vitest.config.ts"
       - ".nvmrc"
       - ".npmrc"
       - "package.json"
@@ -24,9 +29,11 @@ concurrency:
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
   CYPRESS_INSTALL_BINARY: "0"
+  OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
 
 defaults:
   run:
+    shell: bash
     working-directory: openwebui
 
 jobs:
@@ -55,24 +62,42 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Set up npm
+        working-directory: .
         run:
           | # zizmor: ignore[adhoc-packages] Bootstrap pinned npm from package.json
-          npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
+          npm install -g --ignore-scripts "npm@$(node -p "require('./package.json').engines.npm")"
+          node --version
+          npm --version
 
-      - name: Install dependencies
+      - name: Install centrally managed dependencies
+        working-directory: .
         run: npm ci
 
-      - name: Run frontend unit tests with coverage
+      - name: Link application dependencies
+        working-directory: .
+        # Upstream build scripts require relative node_modules paths.
+        # Link centrally managed dependencies without modifying upstream source.
+        run: ln -s ../node_modules openwebui/node_modules
+
+      - name: Verify frontend tooling
+        working-directory: .
         run: |
-          npx --no-install vitest run \
-            --coverage \
-            --coverage.all \
-            --coverage.include="src/**/*.{js,ts,svelte}" \
-            --coverage.reporter=text \
-            --coverage.reporter=json \
-            --coverage.reporter=json-summary \
-            --coverage.reporter=html \
-            --coverage.reportOnFailure
+          node --version
+          npm --version
+          ./node_modules/.bin/vitest --version
+          npm list vitest @vitest/coverage-v8 --depth=0
+
+      - name: Synchronize SvelteKit
+        run: |
+          "$GITHUB_WORKSPACE/node_modules/.bin/svelte-kit" sync
+
+      - name: Run frontend tests with combined coverage
+        # Requires the centrally managed root vitest.config.ts.
+        # Executes native and external tests with shared coverage.
+        run: |
+          "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
+            --config "$GITHUB_WORKSPACE/vitest.config.ts" \
+            --coverage
 
       - name: Build frontend
         run: npm run build
@@ -83,9 +108,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-coverage
-          path: openwebui/coverage/
+          path: coverage/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
 
   coverage-report:
     name: Publish Frontend Coverage
@@ -115,6 +140,6 @@ jobs:
           name: Frontend Code Coverage
           json-summary-path: coverage/coverage-summary.json
           json-final-path: coverage/coverage-final.json
-          file-coverage-mode: changes
+          file-coverage-mode: all
           show-uncovered-lines: true
           comment-on: pr
