@@ -81,7 +81,7 @@ dependencies = [
     "opentelemetry-instrumentation-system-metrics==0.66b2",
     "asyncssh==2.24.1",
 ]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.15,<3.16"
 
 [project.optional-dependencies]
 # Full upstream compatibility, including ChromaDB.
