@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WEBUI_SECRET_KEY: ci-backend-test-key
+  WEBUI_SECRET_KEY: ci-backend-test-key-for-validation-only
   COVERAGE_FILE: ${{ github.workspace }}/backend-coverage/.coverage
 
   # Disable telemetry during CI testing.
@@ -74,6 +74,11 @@ jobs:
           --output-format=github
           openwebui
 
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install centrally managed backend dependencies
         run: >
           uv sync
@@ -112,7 +117,7 @@ jobs:
             --source=openwebui/backend/open_webui \
             --omit="*/open_webui/test/*" \
             -m pytest -c pyproject.toml \
-            -q \
+            -q -ra \
             --junitxml="$GITHUB_WORKSPACE/backend-test-results/junit.xml" \
             --html="$GITHUB_WORKSPACE/backend-test-results/report.html" \
             --self-contained-html
