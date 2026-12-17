@@ -1,9 +1,5 @@
 {
-  "repository": "open-webui/open-webui",
-  "version": "v0.13.5",
-  "tests": {
-    "repository": "open-webui/tests",
-    "covered_release": "v0.13.5",
-    "commit": "db98e517ba6ccb523641048d2acadcf993ab18b4"
-  }
+  "repository": "dto-btn/canchat-v2",
+  "branch": "dev",
+  "commit": "503ebf6fe5188578fb895eed50d78ce6d7822d52"
 }
