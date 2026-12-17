@@ -88,6 +88,7 @@ dependencies = [
     "fastmcp==3.4.10",
     "passlib[bcrypt]==1.7.4",
     "docling==2.142.0",
+    "duckduckgo-search==7.2.1",
 ]
 requires-python = ">=3.12,<3.13"
 
