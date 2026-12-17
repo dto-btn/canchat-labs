@@ -6,9 +6,6 @@ on:
     branches:
       - main
     paths:
-      - "openwebui/**"
-      - "openwebui-tests/frontend/**"
-      - "openwebui-tests/COVERED_RELEASE"
       - "upstream.json"
       - "vitest.config.ts"
       - ".nvmrc"
@@ -54,6 +51,77 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read upstream configuration
+        id: upstream
+        working-directory: .
+        run: |
+          REPOSITORY=$(jq -er '.repository' upstream.json)
+          BRANCH=$(jq -er '.branch' upstream.json)
+          COMMIT=$(jq -er '.commit' upstream.json)
+
+          if [[ "$REPOSITORY" != "dto-btn/canchat-v2" ]]; then
+            echo "::error::Unexpected upstream repository."
+            exit 1
+          fi
+
+          if [[ "$BRANCH" != "dev" ]]; then
+            echo "::error::Unexpected upstream branch."
+            exit 1
+          fi
+
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid upstream commit SHA."
+            exit 1
+          fi
+
+          {
+            echo "repository=$REPOSITORY"
+            echo "branch=$BRANCH"
+            echo "commit=$COMMIT"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Upstream repository: $REPOSITORY"
+          echo "Upstream branch: $BRANCH"
+          echo "Upstream commit: $COMMIT"
+
+      - name: Checkout upstream application
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.upstream.outputs.repository }}
+          ref: ${{ steps.upstream.outputs.commit }}
+          path: openwebui
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify upstream application
+        working-directory: .
+        env:
+          EXPECTED_COMMIT: ${{ steps.upstream.outputs.commit }}
+        run: |
+          ACTUAL_COMMIT=$(git -C openwebui rev-parse HEAD)
+
+          if [[ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]]; then
+            echo "::error::Checked out commit does not match upstream.json."
+            exit 1
+          fi
+
+          test -f openwebui/package.json
+          test -f openwebui/vite.config.ts
+          test -f openwebui/svelte.config.js
+          test -d openwebui/src
+
+          echo "Verified upstream commit: $ACTUAL_COMMIT"
+
+          {
+            echo "## Upstream Application"
+            echo
+            echo "| Component | Value |"
+            echo "|---|---|"
+            echo "| Repository | dto-btn/canchat-v2 |"
+            echo "| Branch | dev |"
+            echo "| Commit | [$ACTUAL_COMMIT](https://github.com/dto-btn/canchat-v2/commit/$ACTUAL_COMMIT) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -93,7 +161,7 @@ jobs:
 
       - name: Run frontend tests with combined coverage
         # Requires the centrally managed root vitest.config.ts.
-        # Executes native and external tests with shared coverage.
+        # Executes the tests configured in the root configuration.
         run: |
           "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run \
             --config "$GITHUB_WORKSPACE/vitest.config.ts" \

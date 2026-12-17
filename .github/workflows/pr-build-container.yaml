@@ -36,7 +36,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-
           - variant: cuda
             target: debug
             dockerfile: containers/cuda/Dockerfile
@@ -78,6 +77,85 @@ jobs:
           persist-credentials: false
 
       # --------------------------------------------------
+      # Upstream application source
+      # --------------------------------------------------
+
+      - name: Read upstream configuration
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REPOSITORY=$(jq -er '.repository' upstream.json)
+          BRANCH=$(jq -er '.branch' upstream.json)
+          COMMIT=$(jq -er '.commit' upstream.json)
+
+          if [[ "$REPOSITORY" != "dto-btn/canchat-v2" ]]; then
+            echo "::error::Unexpected upstream repository."
+            exit 1
+          fi
+
+          if [[ "$BRANCH" != "dev" ]]; then
+            echo "::error::Unexpected upstream branch."
+            exit 1
+          fi
+
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid upstream commit SHA."
+            exit 1
+          fi
+
+          {
+            echo "repository=$REPOSITORY"
+            echo "branch=$BRANCH"
+            echo "commit=$COMMIT"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Upstream repository: $REPOSITORY"
+          echo "Upstream branch: $BRANCH"
+          echo "Upstream commit: $COMMIT"
+
+      - name: Checkout upstream application
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.upstream.outputs.repository }}
+          ref: ${{ steps.upstream.outputs.commit }}
+          path: openwebui
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify upstream application
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.upstream.outputs.commit }}
+        run: |
+          set -euo pipefail
+
+          ACTUAL_COMMIT=$(git -C openwebui rev-parse HEAD)
+
+          if [[ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]]; then
+            echo "::error::Checked out commit does not match upstream.json."
+            exit 1
+          fi
+
+          test -f openwebui/package.json
+          test -f openwebui/backend/open_webui/main.py
+          test -f openwebui/vite.config.ts
+          test -d openwebui/src
+
+          echo "Verified upstream commit: $ACTUAL_COMMIT"
+
+          {
+            echo "## Upstream Application"
+            echo
+            echo "| Component | Value |"
+            echo "|---|---|"
+            echo "| Repository | dto-btn/canchat-v2 |"
+            echo "| Branch | dev |"
+            echo "| Commit | [$ACTUAL_COMMIT](https://github.com/dto-btn/canchat-v2/commit/$ACTUAL_COMMIT) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # --------------------------------------------------
       # Centralized version management
       # --------------------------------------------------
 
@@ -93,28 +171,23 @@ jobs:
           PYTHON_VERSION=$(sed -nE 's/^requires-python = ">=([0-9]+\.[0-9]+),<[^"]+"$/\1/p' pyproject.toml)
           UV_VERSION=$(sed -nE 's/^required-version = "==([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml)
 
-          RUST_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
-
-          # Ensure Node.js and npm are pinned to exact versions
+          # Ensure Node.js and npm are pinned to exact versions.
           [[ "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$NPM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
           test -n "$PYTHON_VERSION"
           test -n "$UV_VERSION"
-          test -n "$RUST_VERSION"
 
           {
             echo "node_version=$NODE_VERSION"
             echo "python_version=$PYTHON_VERSION"
             echo "uv_version=$UV_VERSION"
-            echo "rust_version=$RUST_VERSION"
           } >> "$GITHUB_OUTPUT"
 
           echo "Node:   $NODE_VERSION"
           echo "npm:    $NPM_VERSION"
           echo "Python: $PYTHON_VERSION"
           echo "uv:     $UV_VERSION"
-          echo "Rust:   $RUST_VERSION"
 
       # --------------------------------------------------
       # GC Secure Artifacts authentication
@@ -174,11 +247,14 @@ jobs:
           push: false
           load: true
           tags: ${{ env.IMAGE }}
+          labels: |
+            io.github.dto-btn.canchat-labs.upstream.repository=${{ steps.upstream.outputs.repository }}
+            io.github.dto-btn.canchat-labs.upstream.branch=${{ steps.upstream.outputs.branch }}
+            io.github.dto-btn.canchat-labs.upstream.commit=${{ steps.upstream.outputs.commit }}
           build-args: |
             NODE_VERSION=${{ steps.versions.outputs.node_version }}
             PYTHON_VERSION=${{ steps.versions.outputs.python_version }}
             UV_VERSION=${{ steps.versions.outputs.uv_version }}
-            RUST_VERSION=${{ steps.versions.outputs.rust_version }}
             BUILD_HASH=${{ github.sha }}
             BUILD_CHANNEL=main
 

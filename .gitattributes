@@ -114,3 +114,7 @@ Makefile text eol=lf
 /package-lock.json linguist-generated=false
 /uv.lock linguist-generated=false
 /Cargo.lock linguist-generated=false
+
+# Dynamically checked out upstream repository metadata
+openwebui/.git
+openwebui/.github
