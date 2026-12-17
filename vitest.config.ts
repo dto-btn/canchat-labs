@@ -15,11 +15,6 @@ export default defineConfig({
 
                     include: [
                         'src/**/*.{test,spec}.{js,ts}'
-                    ],
-
-                    exclude: [
-                        // TODO: Restore once Svelte 5 SSR compatibility is resolved.
-                        'src/lib/components/image-accessibility.test.ts'
                     ]
                 }
             }
