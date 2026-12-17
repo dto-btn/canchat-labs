@@ -93,6 +93,7 @@ dependencies = [
     "crewai[azure-ai-inference]==1.15.42",
     "crewai-tools[mcp]==1.15.42",
     "litellm==1.100.4",
+    "websocket-client==1.9.2",
 ]
 requires-python = ">=3.12,<3.13"
 
