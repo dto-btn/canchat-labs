@@ -52,7 +52,7 @@ dependencies = [
     "chardet==7.7.0",
     "Markdown==3.11.4",
     "beautifulsoup4==4.15.0",
-    "lxml==6.2.0",
+    "lxml==6.2.1",
     "validators==0.36.0",
     "psutil==7.2.2",
     "pillow==13.0.0",
@@ -108,7 +108,7 @@ full-no-chroma = [
     "python-pptx==1.0.2",
     "msoffcrypto-tool==6.1.0",
     "pypandoc-binary==1.17",
-    "pandas==3.1.1",
+    "pandas==3.1.2",
     "openpyxl==3.1.5",
     "pyxlsb==1.0.10",
     "xlrd==2.0.2",
@@ -161,7 +161,7 @@ mariadb = [
     "mariadb==1.1.15",
 ]
 unstructured = [
-    "unstructured==0.27.38",
+    "unstructured==0.27.39",
     "preshed==3.0.15", # keep pinned: transitive via unstructured -> spaCy; 3.0.14 breaks HTML extraction (web loader)
 ]
 all = ["canchat-labs[cpu]"]
