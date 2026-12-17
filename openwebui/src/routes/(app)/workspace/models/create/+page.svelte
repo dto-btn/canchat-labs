@@ -1,0 +1,80 @@
+<script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
+	import { toast } from 'svelte-sonner';
+	import { goto } from '$lib/navigation';
+	import { models } from '$lib/stores';
+
+	import { onMount } from 'svelte';
+	import { createNewModel } from '$lib/apis/models';
+	import { getModels } from '$lib/apis';
+
+	import ModelEditor from '$lib/components/workspace/Models/ModelEditor.svelte';
+	import { getRequestToken } from '$lib/services/auth';
+
+	const i18n = getI18n();
+
+	const onSubmit = async (modelInfo: any) => {
+		if ($models.find((m) => m.id === modelInfo.id)) {
+			toast.error(
+				`Error: A model with the ID '${modelInfo.id}' already exists. Please select a different ID to proceed.`
+			);
+			return;
+		}
+
+		if (modelInfo.id === '') {
+			toast.error('Error: Model ID cannot be empty. Please enter a valid ID to proceed.');
+			return;
+		}
+
+		if (modelInfo) {
+			const res = await createNewModel(getRequestToken(), {
+				...modelInfo,
+				meta: {
+					...modelInfo.meta,
+					profile_image_url: modelInfo.meta.profile_image_url ?? '/static/favicon.png',
+					suggestion_prompts: modelInfo.meta.suggestion_prompts
+						? modelInfo.meta.suggestion_prompts.filter((prompt: any) => prompt.content !== '')
+						: null
+				},
+				params: { ...modelInfo.params }
+			}).catch((error) => {
+				toast.error(`${error}`);
+				return null;
+			});
+
+			if (res) {
+				await models.set(await getModels(getRequestToken()));
+				toast.success($i18n.t('Model created successfully!'));
+				await goto('/workspace/models');
+			}
+		}
+	};
+
+	let model: any = null;
+
+	onMount(async () => {
+		window.addEventListener('message', async (event) => {
+			if (
+				!['https://openwebui.com', 'https://www.openwebui.com', 'http://localhost:5173'].includes(
+					event.origin
+				)
+			)
+				return;
+			model = JSON.parse(event.data);
+		});
+
+		if (window.opener ?? false) {
+			window.opener.postMessage('loaded', '*');
+		}
+
+		if (sessionStorage.model) {
+			model = JSON.parse(sessionStorage.model);
+			sessionStorage.removeItem('model');
+		}
+	});
+</script>
+
+{#key model}
+	<ModelEditor {model} {onSubmit} />
+{/key}

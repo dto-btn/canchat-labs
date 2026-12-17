@@ -1,0 +1,72 @@
+[project]
+name = "open-webui"
+description = "Open WebUI"
+authors = [
+    { name = "Timothy Jaeryang Baek", email = "tim@openwebui.com" }
+]
+license = { file = "LICENSE" }
+
+readme = "README.md"
+requires-python = ">= 3.11, < 3.13.0a1"
+dynamic = ["version", "dependencies"]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications :: Chat",
+    "Topic :: Multimedia",
+]
+
+[project.scripts]
+open-webui = "open_webui:app"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["backend/requirements.txt"]}
+
+# [build-system]
+# requires = ["hatchling"]
+# build-backend = "hatchling.build"
+
+[tool.rye]
+managed = true
+dev-dependencies = []
+
+# [tool.hatch.metadata]
+# allow-direct-references = true
+
+# [tool.hatch.version]
+# path = "package.json"
+# pattern = '"version":\s*"(?P<version>[^"]+)"'
+
+# [tool.hatch.build.hooks.custom]  # keep this for reading hooks from `hatch_build.py`
+
+# [tool.hatch.build.targets.wheel]
+# sources = ["backend"]
+# exclude = [
+#     ".dockerignore",
+#     ".gitignore",
+#     ".webui_secret_key",
+#     "dev.sh",
+#     "requirements.txt",
+#     "start.sh",
+#     "start_windows.bat",
+#     "webui.db",
+#     "chroma.sqlite3",
+# ]
+# force-include = { "CHANGELOG.md" = "open_webui/CHANGELOG.md", build = # "open_webui/frontend" }
+
+[tool.codespell]
+# Ref: https://github.com/codespell-project/codespell#using-a-config-file
+skip = '.git*,*.svg,package-lock.json,i18n,*.lock,*.css,*-bundle.js,locales,example-doc.txt,emoji-shortcodes.json'
+check-hidden = true
+# ignore-regex = ''
+ignore-words-list = 'ans'
+
+[tool.pytest.ini_options]
+# Add the root of the project to the Python path to resolve imports like open_webui.app
+pythonpath = ["backend","backend/open_webui"]
+# Define the directory where pytest should look for tests
+testpaths = ["backend/open_webui/test"]

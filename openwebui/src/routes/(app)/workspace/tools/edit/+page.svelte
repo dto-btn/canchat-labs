@@ -1,0 +1,85 @@
+<script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
+	import { goto } from '$lib/navigation';
+	import { page } from '$app/stores';
+	import { getToolById, getTools, updateToolById } from '$lib/apis/tools';
+	import Spinner from '$lib/components/common/Spinner.svelte';
+	import ToolkitEditor from '$lib/components/workspace/Tools/ToolkitEditor.svelte';
+	import { WEBUI_VERSION } from '$lib/constants';
+	import { tools } from '$lib/stores';
+	import { compareVersion, extractFrontmatter } from '$lib/utils';
+	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import { getRequestToken } from '$lib/services/auth';
+
+	const i18n = getI18n();
+
+	let tool: any = null;
+
+	const saveHandler = async (data: any) => {
+		const manifest = extractFrontmatter(data.content);
+		if (compareVersion(manifest?.required_open_webui_version ?? '0.0.0', WEBUI_VERSION)) {
+			toast.error(
+				$i18n.t(
+					'Open WebUI version (v{{OPEN_WEBUI_VERSION}}) is lower than required version (v{{REQUIRED_VERSION}})',
+					{
+						OPEN_WEBUI_VERSION: WEBUI_VERSION,
+						REQUIRED_VERSION: manifest?.required_open_webui_version ?? '0.0.0'
+					}
+				)
+			);
+			return;
+		}
+
+		const res = await updateToolById(getRequestToken(), tool.id, {
+			id: data.id,
+			name: data.name,
+			meta: data.meta,
+			content: data.content,
+			access_control: data.access_control
+		}).catch((error) => {
+			toast.error(`${error}`);
+			return null;
+		});
+
+		if (res) {
+			toast.success($i18n.t('Tool updated successfully'));
+			tools.set(await getTools(getRequestToken()));
+
+			// await goto('/workspace/tools');
+		}
+	};
+
+	onMount(async () => {
+		const id = $page.url.searchParams.get('id');
+
+		if (id) {
+			tool = await getToolById(getRequestToken(), id).catch((error) => {
+				toast.error(`${error}`);
+				goto('/workspace/tools');
+				return null;
+			});
+		}
+	});
+</script>
+
+{#if tool}
+	<ToolkitEditor
+		edit={true}
+		id={tool.id}
+		name={tool.name}
+		meta={tool.meta}
+		content={tool.content}
+		accessControl={tool.access_control}
+		on:save={(e) => {
+			saveHandler(e.detail);
+		}}
+	/>
+{:else}
+	<div class="flex items-center justify-center h-full">
+		<div class=" pb-16">
+			<Spinner />
+		</div>
+	</div>
+{/if}
