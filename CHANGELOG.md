@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.2](https://github.com/dto-btn/canchat-labs/compare/v0.2.1...v0.2.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** update dependency regex to v2026.11.25 ([#197](https://github.com/dto-btn/canchat-labs/issues/197)) ([ddaa12a](https://github.com/dto-btn/canchat-labs/commit/ddaa12a46f8ab2921dae84fe0673a6a0a6146374))
+
+
+### Maintenance
+
+* **deps:** update dependency allure-pytest to v2.16.2 ([#192](https://github.com/dto-btn/canchat-labs/issues/192)) ([40e8b74](https://github.com/dto-btn/canchat-labs/commit/40e8b742c5f1a37144a9bd5e82ec841a8f1e1484))
+
 ## [0.2.1](https://github.com/dto-btn/canchat-labs/compare/v0.2.0...v0.2.1) (2026-12-13)
 
 
