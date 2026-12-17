@@ -13,7 +13,7 @@ dependencies = [
     "cryptography==50.0.2",
     "pyotp==2.12.2",
     "qrcode==8.2",
-    "bcrypt==5.0.0",
+    "bcrypt==4.2.0",
     "argon2-cffi==25.1.0",
     "PyJWT[crypto]==2.15.1",
     "authlib==1.9.10",
@@ -42,7 +42,7 @@ dependencies = [
     "loguru==0.8.0",
     "asgiref==3.13.0",
     "tiktoken==0.14.0",
-    "mcp==2.3.0",
+    "mcp==1.28.1",
     "openai==3.57.0",
     "langchain-core==1.8.4",
     "langchain-classic==1.1.0",
@@ -80,6 +80,14 @@ dependencies = [
     "opentelemetry-instrumentation-aiohttp-client==0.66b2",
     "opentelemetry-instrumentation-system-metrics==0.66b2",
     "asyncssh==2.24.1",
+    "peewee==3.17.8",
+    "peewee-migrate==1.12.2",
+    "langchain-community==0.4.1",
+    "azure-communication-email==1.1.0",
+    "apscheduler==3.11.0",
+    "fastmcp==3.4.10",
+    "passlib[bcrypt]==1.7.4",
+    "docling==2.142.0",
 ]
 requires-python = ">=3.12,<3.13"
 
@@ -135,7 +143,7 @@ full-no-chroma = [
 
 slim = [
     "numpy==2.5.5",
-    "typer==0.29.2",
+    "typer>=0.19.0,<0.27.0",
     "python-dateutil==2.9.0.post0",
 ]
 
@@ -179,11 +187,14 @@ ignore-words-list = 'ans'
 backend-test = [
     "allure-pytest==2.16.2",
     "coverage==7.18.0",
+    "docker==7.1.0",
     "en-core-web-sm",
-    "pgserver==0.1.4",
+    "moto==5.1.20",
     "pip==26.3.1",
     "pytest==9.0.3",
+    "pytest-docker==3.2.5",
     "pytest-html==4.2.0",
+    "pytest-mock==3.15.1",
     "pytest-playwright==0.9.0",
     "pytest-split==0.11.0",
     "pytest-timeout==2.4.0",
@@ -308,3 +319,12 @@ exclude_dirs = [
 ]
 
 skips = ["B101"]
+
+[tool.pytest.ini_options]
+pythonpath = [
+    "openwebui/backend",
+    "openwebui/backend/open_webui",
+]
+testpaths = [
+    "openwebui/backend/open_webui/test",
+]
