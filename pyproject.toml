@@ -90,7 +90,6 @@ full = [
     "chromadb==1.5.9",
 ]
 
-
 # Shared by the full CPU and CUDA profiles.
 full-no-chroma = [
     "brotlicffi==1.2.1.0",
@@ -149,7 +148,7 @@ cpu = [
 
 cuda = [
     "canchat-labs[full-no-chroma]",
-    "torch<=2.13.0",
+    "torch<=2.13.0", # Keep the Raspberry Pi compatibility cap.
     "torchvision==0.24.1",
     "torchaudio==2.9.1",
 ]
@@ -157,13 +156,16 @@ cuda = [
 # Retain upstream extra names for compatibility.
 # PostgreSQL is included in the shared dependencies.
 postgres = []
+
 mariadb = [
     "mariadb==1.1.15",
 ]
+
 unstructured = [
     "unstructured==0.27.38",
     "preshed==3.0.15", # keep pinned: transitive via unstructured -> spaCy; 3.0.14 breaks HTML extraction (web loader)
 ]
+
 all = ["canchat-labs[cpu]"]
 
 [tool.codespell]
@@ -186,6 +188,7 @@ backend-test = [
     "pytest-split==0.11.0",
     "pytest-timeout==2.4.0",
 ]
+
 dev = [
     "pytest-asyncio==1.3.0",
     "ruff==0.17.6",
@@ -195,36 +198,46 @@ security = [
     "bandit[sarif,toml]==1.9.4",
 ]
 
-
+# Match legacy CanChat v2 Black formatting conventions.
 [tool.black]
-line-length = 120
-skip-string-normalization = true
+line-length = 88
+skip-string-normalization = false
 
 [tool.ruff]
-line-length = 120
+line-length = 88
 
 [tool.ruff.format]
-quote-style = "single"
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
 docstring-code-format = false
+line-ending = "auto"
 
 [tool.ruff.lint]
 select = [
-  "E",    # pycodestyle errors
-  "F",    # pyflakes
-  "W",    # pycodestyle warnings
-  "I",    # isort
-  "UP",   # pyupgrade
-  "C90",  # mccabe
-  "Q",    # flake8-quotes
-  "ICN",  # flake8-import-conventions
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "W",    # pycodestyle warnings
+    "I",    # isort
+    "UP",   # pyupgrade
+    "C90",  # mccabe
+    "Q",    # flake8-quotes
+    "ICN",  # flake8-import-conventions
 ]
 
 # Plugin configs:
-flake8-import-conventions.banned-from = [ "ast", "datetime" ]
+flake8-import-conventions.banned-from = ["ast", "datetime"]
 flake8-import-conventions.aliases = { datetime = "dt" }
-flake8-quotes.inline-quotes = "single"
+flake8-quotes.inline-quotes = "double"
 mccabe.max-complexity = 10
 pydocstyle.convention = "google"
+
+# Known legacy CanChat v2 issues.
+# Remove exclusions when corrected in the source repository.
+[tool.ruff.lint.per-file-ignores]
+"openwebui/backend/mcp_backend/routers/crew_mcp.py" = ["F821"]
+"openwebui/backend/mcp_backend/routers/mcp.py" = ["F821"]
+"openwebui/backend/open_webui/models/prompts.py" = ["F821"]
 
 [tool.uv]
 package = false
@@ -247,14 +260,17 @@ torch = [
     { index = "pytorch-cpu", extra = "cpu" },
     { index = "pytorch-cu128", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+
 torchvision = [
     { index = "pytorch-cpu", extra = "cpu" },
     { index = "pytorch-cu128", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+
 torchaudio = [
     { index = "pytorch-cpu", extra = "cpu" },
     { index = "pytorch-cu128", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+
 en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [[tool.uv.index]]
