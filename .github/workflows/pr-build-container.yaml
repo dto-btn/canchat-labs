@@ -174,7 +174,6 @@ jobs:
             NODE_VERSION=${{ steps.versions.outputs.node_version }}
             PYTHON_VERSION=${{ steps.versions.outputs.python_version }}
             UV_VERSION=${{ steps.versions.outputs.uv_version }}
-            RUST_VERSION=${{ steps.versions.outputs.rust_version }}
             BUILD_HASH=${{ github.sha }}
             BUILD_CHANNEL=main
 
