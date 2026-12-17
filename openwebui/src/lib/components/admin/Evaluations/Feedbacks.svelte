@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { withListFocus } from '$lib/utils/listFocus';
+	import { getI18n } from '$lib/utils/context';
+
 	import { toast } from 'svelte-sonner';
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
@@ -8,560 +9,780 @@
 	import relativeTime from 'dayjs/plugin/relativeTime';
 	dayjs.extend(relativeTime);
 
-	import { onMount, getContext } from 'svelte';
-	let listElement: HTMLElement;
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const i18n = getI18n();
 
-	import {
-		deleteFeedbackById,
-		exportAllFeedbacks,
-		getFeedbackItems,
-		getFeedbackModelIds
-	} from '$lib/apis/evaluations';
+	import { deleteFeedbackById, exportAllFeedbacks } from '$lib/apis/evaluations';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	import Download from '$lib/components/icons/Download.svelte';
+	import ArrowDownTray from '$lib/components/icons/ArrowDownTray.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
-	import CloudArrowUp from '$lib/components/icons/CloudArrowUp.svelte';
 	import Pagination from '$lib/components/common/Pagination.svelte';
 	import FeedbackMenu from './FeedbackMenu.svelte';
-	import FeedbackModal from './FeedbackModal.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
-	import Dropdown from '$lib/components/common/Dropdown.svelte';
-	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
-
+	import ChatBubbles from '$lib/components/icons/ChatBubbles.svelte';
+	import FeedbackConversationModal from './FeedbackConversationModal.svelte';
 	import ChevronUp from '$lib/components/icons/ChevronUp.svelte';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
-	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
-	import { adminFeedbackCount, config } from '$lib/stores';
-	import Spinner from '$lib/components/common/Spinner.svelte';
-	import Select from '$lib/components/common/Select.svelte';
-	import Check from '$lib/components/icons/Check.svelte';
+	import MagnifyingGlass from '$lib/components/icons/MagnifyingGlass.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
-	let page = 1;
-	let items = null;
-	let total = null;
+	export let feedbacks: any[] = [];
+	export let totalFeedbackCount: number = 0;
+	export let feedbacksPage: number = 1;
+	export let feedbacksPerPage: number = 10;
+	export let loadFeedbacks: (page: number, search: string) => Promise<void>;
+	export let loadFeedbacksCount: (search: string) => Promise<void>;
+	export let page: number = 1;
 
-	let orderBy: string = 'updated_at';
-	let direction: 'asc' | 'desc' = 'desc';
+	let searchQuery = '';
+	let searchTimeout: NodeJS.Timeout;
+	let debouncedSearchQuery = '';
 
-	let selectedModelId: string = '';
-	let modelIds: string[] = [];
-
-	const setSortKey = (key) => {
-		if (orderBy === key) {
-			direction = direction === 'asc' ? 'desc' : 'asc';
-		} else {
-			orderBy = key;
-			direction = 'asc';
+	// Debounced search - wait 500ms after user stops typing
+	$: {
+		if (searchTimeout) {
+			clearTimeout(searchTimeout);
 		}
-	};
 
-	let showFeedbackModal = false;
-	let selectedFeedback = null;
-
-	const openFeedbackModal = (feedback) => {
-		showFeedbackModal = true;
-		selectedFeedback = feedback;
-	};
-
-	const closeFeedbackModal = () => {
-		showFeedbackModal = false;
-		selectedFeedback = null;
-	};
-
-	// CRUD operations
-
-	const getFeedbacks = async () => {
-		try {
-			const res = await getFeedbackItems(
-				localStorage.token,
-				orderBy,
-				direction,
-				page,
-				selectedModelId
-			).catch((error) => {
-				toast.error(`${error}`);
-				return null;
-			});
-
-			if (res) {
-				items = res.items;
-				total = res.total;
-				adminFeedbackCount.set(total);
-			}
-		} catch (err) {
-			console.error(err);
-		}
-	};
-
-	$: if (orderBy && direction && page !== undefined) {
-		getFeedbacks();
+		searchTimeout = setTimeout(() => {
+			debouncedSearchQuery = searchQuery;
+		}, 500);
 	}
 
-	const loadModelIds = async () => {
-		try {
-			const res = await getFeedbackModelIds(localStorage.token);
-			if (res) {
-				modelIds = res;
-			}
-		} catch (err) {
-			console.error(err);
+	// Handle search query changes
+	$: if (debouncedSearchQuery !== undefined) {
+		page = 1;
+		handleSearch();
+	}
+
+	// Handle page changes
+	$: if (page && loadFeedbacks) {
+		loadFeedbacks(page, debouncedSearchQuery);
+	}
+
+	const handleSearch = async () => {
+		if (loadFeedbacksCount && loadFeedbacks) {
+			await loadFeedbacksCount(debouncedSearchQuery);
+			await loadFeedbacks(1, debouncedSearchQuery);
 		}
 	};
 
+	// Calculate total pages
+	$: totalPages = Math.ceil(totalFeedbackCount / feedbacksPerPage);
+
+	// Use the feedbacks directly from props (no more client-side filtering/pagination)
+	$: displayFeedbacks = feedbacks;
+
+	let selectedFeedback: any = null;
+	let showConversationModal = false;
+
+	//////////////////////
+	//
+	// CRUD operations
+	//
+	//////////////////////
+
 	const deleteFeedbackHandler = async (feedbackId: string) => {
-		const response = await deleteFeedbackById(localStorage.token, feedbackId).catch((err) => {
+		const response = await deleteFeedbackById(getRequestToken(), feedbackId).catch((err) => {
 			toast.error(err);
 			return null;
 		});
 		if (response) {
-			toast.success($i18n.t('Feedback deleted successfully'));
-			await loadModelIds();
-			if (!modelIds.includes(selectedModelId)) {
-				selectedModelId = '';
-			}
-			page = 1;
-			await getFeedbacks();
+			// Reload current page and update count
+			await loadFeedbacksCount(debouncedSearchQuery);
+			await loadFeedbacks(page, debouncedSearchQuery);
 		}
 	};
 
-	const shareHandler = async () => {
-		// LICENSE covers this Open WebUI Community wordmark.
-		// Do not alter, remove, obscure, or replace it except as LICENSE permits:
-		// https://docs.openwebui.com/license.
-		toast.success($i18n.t('Redirecting you to Open WebUI Community'));
-
-		// remove snapshot from feedbacks
-		const feedbacksToShare = feedbacks.map((f) => {
-			const { snapshot, user, ...rest } = f;
-			return rest;
+	const exportHandler = async () => {
+		const _feedbacks = await exportAllFeedbacks(getRequestToken()).catch((err) => {
+			toast.error(err);
+			return null;
 		});
-		console.log(feedbacksToShare);
-
-		const url = 'https://openwebui.com';
-		const tab = await window.open(`${url}/leaderboard`, '_blank');
-
-		// Define the event handler function
-		const messageHandler = (event) => {
-			if (event.origin !== url) return;
-			if (event.data === 'loaded') {
-				tab.postMessage(JSON.stringify(feedbacksToShare), '*');
-
-				// Remove the event listener after handling the message
-				window.removeEventListener('message', messageHandler);
-			}
-		};
-
-		window.addEventListener('message', messageHandler, false);
-	};
-
-	const feedbacksToCsv = (feedbacks) => {
-		const rows = feedbacks.map((f) => {
-			const { data, ...rest } = f;
-			return {
-				id: rest.id,
-				user_id: rest.user_id,
-				chat_id: rest.meta?.chat_id ?? '',
-				model_id: data?.model_id ?? '',
-				sibling_model_ids: (data?.sibling_model_ids ?? []).join(';'),
-				rating: data?.rating ?? '',
-				reason: data?.reason ?? '',
-				comment: data?.comment ?? '',
-				created_at: rest.created_at,
-				updated_at: rest.updated_at
-			};
-		});
-
-		if (rows.length === 0) return '';
-
-		const headers = Object.keys(rows[0]);
-		const escape = (val) => {
-			const s = String(val ?? '');
-			return s.includes(',') || s.includes('"') || s.includes('\n')
-				? `"${s.replace(/"/g, '""')}"`
-				: s;
-		};
-
-		return [headers.join(','), ...rows.map((r) => headers.map((h) => escape(r[h])).join(','))].join(
-			'\n'
-		);
-	};
-
-	const exportHandler = async (format: 'json' | 'csv' = 'json') => {
-		const _feedbacks = await exportAllFeedbacks(localStorage.token, selectedModelId).catch(
-			(err) => {
-				toast.error(err);
-				return null;
-			}
-		);
 
 		if (_feedbacks) {
-			if (format === 'csv') {
-				const csv = feedbacksToCsv(_feedbacks);
-				let blob = new Blob([csv], { type: 'text/csv' });
-				saveAs(blob, `feedback-history-export-${Date.now()}.csv`);
-			} else {
-				let blob = new Blob([JSON.stringify(_feedbacks)], {
-					type: 'application/json'
-				});
-				saveAs(blob, `feedback-history-export-${Date.now()}.json`);
-			}
+			let blob = new Blob([JSON.stringify(_feedbacks)], {
+				type: 'application/json'
+			});
+			saveAs(blob, `feedback-history-export-${Date.now()}.json`);
 		}
 	};
 
-	onMount(() => {
-		loadModelIds();
-	});
+	// Simplified conversation extraction function
+	function extractConversation(feedback: any) {
+		// No feedback = no conversation
+		if (!feedback) return [];
+
+		try {
+			// Extract conversation from snapshot if available
+			if (feedback.snapshot?.chat) {
+				const chatData = feedback.snapshot.chat.chat || feedback.snapshot.chat;
+
+				// Check for array-style messages (flat structure)
+				if (Array.isArray(chatData.messages)) {
+					return chatData.messages.map((msg: any) => ({
+						role: msg.role,
+						content: msg.content || '',
+						timestamp: msg.timestamp || 0
+					}));
+				}
+
+				// Check for history-based messages (tree structure)
+				if (chatData.history?.messages) {
+					const messagesObj = chatData.history.messages;
+					return Object.values(messagesObj)
+						.map((msg: any) => ({
+							role: msg.role,
+							content: msg.content || '',
+							timestamp: msg.timestamp || 0
+						}))
+						.sort((a: any, b: any) => (a.timestamp || 0) - (b.timestamp || 0));
+				}
+
+				// Check for direct object-style messages
+				if (chatData.messages && typeof chatData.messages === 'object') {
+					return Object.values(chatData.messages)
+						.map((msg: any) => ({
+							role: msg.role,
+							content: msg.content || '',
+							timestamp: msg.timestamp || 0
+						}))
+						.sort((a: any, b: any) => (a.timestamp || 0) - (b.timestamp || 0));
+				}
+			}
+
+			// Fallback to using available feedback data
+			const messages: any[] = [];
+
+			if (feedback.data) {
+				// Create placeholder messages from feedback data
+				if (feedback.data.model_id || feedback.data.reason || feedback.data.comment) {
+					const ratingText =
+						feedback.data.rating === 1
+							? 'Positive'
+							: feedback.data.rating === -1
+								? 'Negative'
+								: 'Neutral';
+
+					messages.push({
+						role: 'user',
+						content: `[${ratingText} feedback for ${feedback.data.model_id || 'unknown model'}]`,
+						timestamp: feedback.created_at ? feedback.created_at - 1 : 0
+					});
+
+					if (feedback.data.comment) {
+						messages.push({
+							role: 'assistant',
+							content: feedback.data.comment,
+							timestamp: feedback.created_at || 0
+						});
+					}
+				}
+			}
+
+			return messages;
+		} catch (error: any) {
+			// Return empty array on error
+			return [];
+		}
+	}
+
+	// Sorting functionality (currently client-side, could be moved to server-side)
+	let sortKey: string | null = null;
+	let sortOrder: 'asc' | 'desc' | null = null;
+
+	function setSortKey(key: string) {
+		if (sortKey === key) {
+			// Cycle through: asc -> desc -> null (default/no sorting)
+			if (sortOrder === 'asc') {
+				sortOrder = 'desc';
+			} else if (sortOrder === 'desc') {
+				sortOrder = null; // Add null state for no sorting
+			} else {
+				sortOrder = 'asc';
+			}
+		} else {
+			sortKey = key;
+			sortOrder = 'asc';
+		}
+	}
+
+	// Apply client-side sorting to display feedbacks (for now)
+	$: sortedDisplayFeedbacks =
+		sortKey && sortOrder
+			? [...displayFeedbacks].sort((a: any, b: any) => {
+					// Helper function to safely navigate nested properties
+					const getValue = (obj: any, path: string) => {
+						const properties = path.split('.');
+						return properties.reduce(
+							(prev: any, curr: string) => (prev && prev[curr] !== undefined ? prev[curr] : null),
+							obj
+						);
+					};
+
+					let valA = getValue(a, sortKey);
+					let valB = getValue(b, sortKey);
+
+					// Special handling for different data types
+					if (typeof valA === 'string' && typeof valB === 'string') {
+						return sortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+					}
+
+					// Ensure we have values to compare
+					if (valA === null || valA === undefined) return sortOrder === 'asc' ? -1 : 1;
+					if (valB === null || valB === undefined) return sortOrder === 'asc' ? 1 : -1;
+
+					return sortOrder === 'asc' ? valA - valB : valB - valA;
+				})
+			: displayFeedbacks;
+
+	// ...existing code...
 </script>
 
-<FeedbackModal bind:show={showFeedbackModal} {selectedFeedback} onClose={closeFeedbackModal} />
+<div class="mt-0.5 mb-2 gap-1 flex flex-row justify-between">
+	<div class="flex md:self-center text-lg font-medium px-0.5">
+		{$i18n.t('Feedback History')}
 
-{#if items === null || total === null}
-	<div class="my-10">
-		<Spinner className="size-5" />
+		<div class="flex self-center w-[1px] h-6 mx-2.5 bg-gray-50 dark:bg-gray-850" />
+
+		<span class="text-lg font-medium text-[#767676] dark:text-gray-300">{totalFeedbackCount}</span>
 	</div>
-{:else}
-	<div bind:this={listElement}>
-		{#if modelIds.length > 0 || total > 0}
-			<div class="flex h-8 flex-1 items-center w-full gap-2">
-				<div
-					class="flex min-w-0 flex-1 bg-transparent overflow-x-auto scrollbar-none"
-					on:wheel={(e) => {
-						if (e.deltaY !== 0) {
-							e.preventDefault();
-							e.currentTarget.scrollLeft += e.deltaY;
-						}
-					}}
+
+	<div>
+		<Tooltip content={$i18n.t('Export')}>
+			<button
+				type="button"
+				class="p-2 rounded-xl hover:bg-gray-100 dark:bg-gray-900 dark:hover:bg-gray-850 transition font-medium text-sm flex items-center focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+				on:click={exportHandler}
+				aria-label="Export"
+			>
+				<ArrowDownTray className="size-3" />
+			</button>
+		</Tooltip>
+	</div>
+</div>
+
+<!-- Search bar added here -->
+<div class="mb-4">
+	<label
+		for="feedback-search"
+		class="block text-sm font-medium text-[#4a4a4a] dark:text-gray-300 mb-2"
+	>
+		{$i18n.t('Search Feedbacks')}
+	</label>
+	<div class="relative">
+		<div
+			class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none"
+			aria-hidden="true"
+		>
+			<MagnifyingGlass className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+		</div>
+		<input
+			id="feedback-search"
+			type="text"
+			bind:value={searchQuery}
+			placeholder={$i18n.t('Search by model ID, user name, reason, comment, or tags')}
+			class="block w-full pl-10 pr-12 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:outline-none dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+			aria-describedby={searchQuery ? 'search-results-count' : undefined}
+		/>
+		{#if searchQuery}
+			<div class="absolute inset-y-0 right-0 flex items-center pr-3">
+				<button
+					type="button"
+					on:click={() => (searchQuery = '')}
+					class="text-[#757575] hover:text-gray-600 dark:hover:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 rounded p-1"
+					aria-label="Clear search"
 				>
-					{#if modelIds.length > 0}
-						<div
-							class="flex gap-0.5 w-fit text-center text-sm rounded-full bg-transparent whitespace-nowrap"
-						>
-							<Select
-								bind:value={selectedModelId}
-								items={[
-									{ value: '', label: $i18n.t('All') },
-									...modelIds.map((mid) => ({ value: mid, label: mid }))
-								]}
-								placeholder={$i18n.t('All')}
-								triggerClass="relative w-full flex items-center gap-0.5 px-2.5 py-1.5 bg-transparent rounded-xl text-[0.8125rem] font-normal text-base-700 transition hover:text-base-900 dark:text-base-200 dark:hover:text-base-100"
-								onChange={() => {
-									page = 1;
-									getFeedbacks();
-								}}
-							>
-								<svelte:fragment slot="trigger" let:selectedLabel>
-									<span
-										class="inline-flex h-input px-0.5 w-full outline-hidden bg-transparent truncate placeholder-base-400 focus:outline-hidden"
-									>
-										{selectedLabel}
-									</span>
-									<ChevronDown className="size-3.5" strokeWidth="2.5" />
-								</svelte:fragment>
-
-								<svelte:fragment slot="item" let:item let:selected>
-									{item.label}
-									<div class="ml-auto {selected ? '' : 'invisible'}">
-										<Check />
-									</div>
-								</svelte:fragment>
-							</Select>
-						</div>
-					{/if}
-				</div>
-
-				{#if total > 0}
-					<Dropdown align="end">
-						<button
-							class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-100 px-2.5 text-xs font-normal text-base-800 transition hover:bg-base-100/70 disabled:opacity-60 dark:bg-base-850 dark:text-base-0 dark:hover:bg-base-850/60"
-						>
-							{$i18n.t('Export')}
-							<ChevronDown className="size-3" strokeWidth="2.5" />
-						</button>
-
-						<div slot="content">
-							<DropdownMenu className="min-w-[10.625rem]">
-								<button
-									class="select-none flex w-full gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl"
-									type="button"
-									on:click={() => exportHandler('json')}
-								>
-									{$i18n.t('Export as JSON')}
-								</button>
-
-								<button
-									class="select-none flex w-full gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl"
-									type="button"
-									on:click={() => exportHandler('csv')}
-								>
-									{$i18n.t('Export as CSV')}
-								</button>
-							</DropdownMenu>
-						</div>
-					</Dropdown>
-				{/if}
+					<span aria-hidden="true">✕</span>
+				</button>
 			</div>
 		{/if}
-
-		<div class="scrollbar-hidden relative whitespace-nowrap overflow-x-auto max-w-full">
-			{#if (items ?? []).length === 0}
-				<div class="flex w-full flex-col items-center justify-center py-16 pb-24">
-					<div class="max-w-sm text-center text-base-900 dark:text-base-100">
-						<div tabindex="-1" data-focus-fallback class="mb-1.5 text-sm">
-							{$i18n.t('No feedback found')}
-						</div>
-						<div class="text-center text-xs leading-5 text-base-500">
-							{$i18n.t('Try adjusting your search or filter to find what you are looking for.')}
-						</div>
-					</div>
-				</div>
-			{:else}
-				<table
-					class="w-full text-sm text-left text-base-500 dark:text-base-400 table-auto max-w-full px-2"
-				>
-					<thead class="text-xs text-base-800 uppercase bg-transparent dark:text-base-200">
-						<tr class=" border-b-[1.5px] border-base-50 dark:border-base-850/30">
-							<th
-								scope="col"
-								class="font-normal select-none w-3"
-								aria-sort={orderBy === 'username'
-									? direction === 'asc'
-										? 'ascending'
-										: 'descending'
-									: 'none'}
-							>
-								<button
-									type="button"
-									class="flex w-full cursor-pointer gap-1.5 items-center justify-end px-2.5 py-2 uppercase"
-									on:click={() => setSortKey('username')}
-								>
-									{$i18n.t('User')}
-									{#if orderBy === 'username'}
-										<span class="font-normal">
-											{#if direction === 'asc'}
-												<ChevronUp className="size-2" />
-											{:else}
-												<ChevronDown className="size-2" />
-											{/if}
-										</span>
-									{:else}
-										<span class="invisible">
-											<ChevronUp className="size-2" />
-										</span>
-									{/if}
-								</button>
-							</th>
-
-							<th
-								scope="col"
-								class="font-normal select-none"
-								aria-sort={orderBy === 'model_id'
-									? direction === 'asc'
-										? 'ascending'
-										: 'descending'
-									: 'none'}
-							>
-								<button
-									type="button"
-									class="flex w-full cursor-pointer gap-1.5 items-center px-2.5 py-2 uppercase"
-									on:click={() => setSortKey('model_id')}
-								>
-									{$i18n.t('Models')}
-									{#if orderBy === 'model_id'}
-										<span class="font-normal">
-											{#if direction === 'asc'}
-												<ChevronUp className="size-2" />
-											{:else}
-												<ChevronDown className="size-2" />
-											{/if}
-										</span>
-									{:else}
-										<span class="invisible">
-											<ChevronUp className="size-2" />
-										</span>
-									{/if}
-								</button>
-							</th>
-
-							<th
-								scope="col"
-								class="font-normal text-right select-none w-fit"
-								aria-sort={orderBy === 'rating'
-									? direction === 'asc'
-										? 'ascending'
-										: 'descending'
-									: 'none'}
-							>
-								<button
-									type="button"
-									class="flex w-full cursor-pointer gap-1.5 items-center justify-end px-2.5 py-2 uppercase"
-									on:click={() => setSortKey('rating')}
-								>
-									{$i18n.t('Result')}
-									{#if orderBy === 'rating'}
-										<span class="font-normal">
-											{#if direction === 'asc'}
-												<ChevronUp className="size-2" />
-											{:else}
-												<ChevronDown className="size-2" />
-											{/if}
-										</span>
-									{:else}
-										<span class="invisible">
-											<ChevronUp className="size-2" />
-										</span>
-									{/if}
-								</button>
-							</th>
-
-							<th
-								scope="col"
-								class="font-normal text-right select-none w-0"
-								aria-sort={orderBy === 'updated_at'
-									? direction === 'asc'
-										? 'ascending'
-										: 'descending'
-									: 'none'}
-							>
-								<button
-									type="button"
-									class="flex w-full cursor-pointer gap-1.5 items-center justify-end px-2.5 py-2 uppercase"
-									on:click={() => setSortKey('updated_at')}
-								>
-									{$i18n.t('Updated At')}
-									{#if orderBy === 'updated_at'}
-										<span class="font-normal">
-											{#if direction === 'asc'}
-												<ChevronUp className="size-2" />
-											{:else}
-												<ChevronDown className="size-2" />
-											{/if}
-										</span>
-									{:else}
-										<span class="invisible">
-											<ChevronUp className="size-2" />
-										</span>
-									{/if}
-								</button>
-							</th>
-
-							<th
-								scope="col"
-								class="px-2.5 py-2 font-normal text-right cursor-pointer select-none w-0"
-							>
-								<span class="sr-only">{$i18n.t('Actions')}</span>
-							</th>
-						</tr>
-					</thead>
-					<tbody class="">
-						{#each items as feedback (feedback.id)}
-							<tr
-								class="dark:border-base-850 text-xs cursor-pointer hover:bg-base-50 dark:hover:bg-base-850/50 transition rounded-xl"
-								on:click={() => openFeedbackModal(feedback)}
-							>
-								<td class=" py-0.5 text-right font-normal">
-									<div class="flex justify-center">
-										<Tooltip content={feedback?.user?.name}>
-											<div class="shrink-0">
-												<img
-													src={`${WEBUI_API_BASE_URL}/users/${feedback.user.id}/profile/image`}
-													alt={feedback?.user?.name}
-													class="size-5 rounded-full object-cover shrink-0"
-												/>
-											</div>
-										</Tooltip>
-									</div>
-								</td>
-
-								<td class=" py-1 pl-3 flex flex-col">
-									<div class="flex flex-col items-start gap-0.5 h-full">
-										<div class="flex flex-col h-full">
-											{#if feedback.data?.sibling_model_ids}
-												<Tooltip content={feedback.data?.model_id} placement="top-start">
-													<button
-														type="button"
-														class="cursor-pointer text-left font-normal text-base-600 dark:text-base-400 flex-1 line-clamp-1"
-														on:click={() => openFeedbackModal(feedback)}
-													>
-														{feedback.data?.model_id}
-													</button>
-												</Tooltip>
-
-												<Tooltip content={feedback.data.sibling_model_ids.join(', ')}>
-													<div
-														class=" text-[0.65rem] text-base-600 dark:text-base-400 line-clamp-1"
-													>
-														{#if feedback.data.sibling_model_ids.length > 2}
-															<!-- {$i18n.t('and {{COUNT}} more')} -->
-															{feedback.data.sibling_model_ids.slice(0, 2).join(', ')}, {$i18n.t(
-																'and {{COUNT}} more',
-																{ COUNT: feedback.data.sibling_model_ids.length - 2 }
-															)}
-														{:else}
-															{feedback.data.sibling_model_ids.join(', ')}
-														{/if}
-													</div>
-												</Tooltip>
-											{:else}
-												<Tooltip content={feedback.data?.model_id} placement="top-start">
-													<button
-														type="button"
-														class="cursor-pointer text-left text-sm font-normal text-base-600 dark:text-base-400 flex-1 py-1.5 line-clamp-1"
-														on:click={() => openFeedbackModal(feedback)}
-													>
-														{feedback.data?.model_id}
-													</button>
-												</Tooltip>
-											{/if}
-										</div>
-									</div>
-								</td>
-
-								{#if feedback?.data?.rating}
-									<td class="px-3 py-1 text-right font-normal text-base-900 dark:text-base-0 w-max">
-										<div class=" flex justify-end">
-											{#if feedback?.data?.rating.toString() === '1'}
-												<Badge type="info" content={$i18n.t('Won')} />
-											{:else if feedback?.data?.rating.toString() === '0'}
-												<Badge type="muted" content={$i18n.t('Draw')} />
-											{:else if feedback?.data?.rating.toString() === '-1'}
-												<Badge type="error" content={$i18n.t('Lost')} />
-											{/if}
-										</div>
-									</td>
-								{/if}
-
-								<td class=" px-3 py-1 text-right font-normal">
-									{dayjs(feedback.updated_at * 1000)
-										.locale($i18n.language)
-										.fromNow()}
-								</td>
-
-								<td class=" px-3 py-1 text-right font-normal" on:click={(e) => e.stopPropagation()}>
-									<FeedbackMenu
-										on:delete={(e) => {
-											withListFocus(listElement, feedback.id, deleteFeedbackHandler);
-										}}
-									>
-										<button
-											class="self-center w-fit text-sm p-1.5 dark:text-base-300 dark:hover:text-base-0 hover:bg-base-1000/5 dark:hover:bg-base-0/5 rounded-xl"
-											data-focus-row={feedback.id}
-											aria-label={$i18n.t('More')}
-										>
-											<EllipsisHorizontal />
-										</button>
-									</FeedbackMenu>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			{/if}
-		</div>
-
-		{#if total > 30}
-			<Pagination bind:page count={total} perPage={30} />
-		{/if}
 	</div>
+	{#if searchQuery}
+		<div
+			id="search-results-count"
+			class="mt-2 text-sm text-[#767676] dark:text-gray-400"
+			role="status"
+			aria-live="polite"
+		>
+			{$i18n.t('Showing')}: {displayFeedbacks.length} / {totalFeedbackCount} total
+		</div>
+	{/if}
+</div>
+
+<div class="relative pt-0.5 w-full">
+	{#if (feedbacks ?? []).length === 0}
+		<div class="text-center text-xs text-[#767676] dark:text-gray-400 py-1">
+			{$i18n.t('No feedbacks found')}
+		</div>
+	{:else}
+		<table
+			class="w-full text-sm text-left text-[#767676] dark:text-gray-400 table-fixed"
+			aria-label="Feedback history table"
+			aria-describedby={searchQuery ? 'search-results-count' : undefined}
+		>
+			<thead
+				class="text-xs text-[#4a4a4a] uppercase bg-gray-50 dark:bg-gray-850 dark:text-gray-400 -translate-y-0.5"
+			>
+				<tr>
+					<!-- User column - wider to accommodate French translation -->
+					<th
+						scope="col"
+						class="px-2 py-1.5 w-16 text-center cursor-pointer"
+						on:click={() => setSortKey('user.name')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('user.name')}
+						tabindex="0"
+						aria-sort={sortKey === 'user.name'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by user name"
+					>
+						<div class="flex items-center justify-center">
+							<span class="whitespace-nowrap mx-auto">{$i18n.t('User')}</span>
+							{#if sortKey === 'user.name'}
+								<span class="font-normal ml-1">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Model column - compact -->
+					<th
+						scope="col"
+						class="px-3 py-1.5 w-[12%] cursor-pointer select-none"
+						on:click={() => setSortKey('data.model_id')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('data.model_id')}
+						tabindex="0"
+						role="columnheader"
+						aria-sort={sortKey === 'data.model_id'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by model"
+					>
+						<div class="flex gap-1 items-center">
+							{$i18n.t('Models')}
+							{#if sortKey === 'data.model_id'}
+								<span class="font-normal">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{:else}
+								<span class="invisible">
+									<ChevronUp className="size-2" />
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Chat column - fixed width, explicitly centered -->
+					<th scope="col" class="px-1 py-1.5 w-12 text-center">
+						<span class="whitespace-nowrap mx-auto">{$i18n.t('Chat')}</span>
+					</th>
+
+					<!-- Result column - left aligned like other columns -->
+					<th
+						scope="col"
+						class="px-1 py-1.5 w-16 cursor-pointer select-none"
+						on:click={() => setSortKey('data.rating')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('data.rating')}
+						tabindex="0"
+						role="columnheader"
+						aria-sort={sortKey === 'data.rating'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by result"
+					>
+						<div class="flex gap-1 items-center">
+							<span class="whitespace-nowrap">{$i18n.t('Result')}</span>
+							{#if sortKey === 'data.rating'}
+								<span class="font-normal">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{:else}
+								<span class="invisible">
+									<ChevronUp className="size-2" />
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Rating column - left aligned like other columns -->
+					<th
+						scope="col"
+						class="px-1 py-1.5 w-16 cursor-pointer select-none"
+						on:click={() => setSortKey('data.details.rating')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('data.details.rating')}
+						tabindex="0"
+						role="columnheader"
+						aria-sort={sortKey === 'data.details.rating'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by rating"
+					>
+						<div class="flex gap-1 items-center">
+							<span class="whitespace-nowrap">{$i18n.t('Rating')}</span>
+							{#if sortKey === 'data.details.rating'}
+								<span class="font-normal">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{:else}
+								<span class="invisible">
+									<ChevronUp className="size-2" />
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Reason column - reduced width -->
+					<th
+						scope="col"
+						class="px-3 py-1.5 w-[13%] cursor-pointer select-none"
+						on:click={() => setSortKey('data.reason')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('data.reason')}
+						tabindex="0"
+						role="columnheader"
+						aria-sort={sortKey === 'data.reason'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by reason"
+					>
+						<div class="flex gap-1 items-center whitespace-nowrap">
+							{$i18n.t('Reason')}
+							{#if sortKey === 'data.reason'}
+								<span class="font-normal">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{:else}
+								<span class="invisible">
+									<ChevronUp className="size-2" />
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Comment column - reduced width -->
+					<th
+						scope="col"
+						class="px-3 py-1.5 w-[15%] cursor-pointer select-none"
+						on:click={() => setSortKey('data.comment')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('data.comment')}
+						tabindex="0"
+						role="columnheader"
+						aria-sort={sortKey === 'data.comment'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by comment"
+					>
+						<div class="flex gap-1 items-center">
+							{$i18n.t('Comment')}
+							{#if sortKey === 'data.comment'}
+								<span class="font-normal">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{:else}
+								<span class="invisible">
+									<ChevronUp className="size-2" />
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Tags column - reduced width -->
+					<th scope="col" class="px-3 py-1.5 w-[13%]">
+						<span class="whitespace-nowrap">{$i18n.t('Tags')}</span>
+					</th>
+
+					<!-- Updated At column - better width -->
+					<th
+						scope="col"
+						class="px-3 py-1.5 w-[13%] text-right cursor-pointer select-none"
+						on:click={() => setSortKey('updated_at')}
+						on:keydown={(e) => e.key === 'Enter' && setSortKey('updated_at')}
+						tabindex="0"
+						role="columnheader"
+						aria-sort={sortKey === 'updated_at'
+							? sortOrder === 'asc'
+								? 'ascending'
+								: sortOrder === 'desc'
+									? 'descending'
+									: 'none'
+							: 'none'}
+						aria-label="Sort by updated date"
+					>
+						<div class="flex gap-1 items-center justify-end whitespace-nowrap">
+							{$i18n.t('Updated At')}
+							{#if sortKey === 'updated_at'}
+								<span class="font-normal">
+									{#if sortOrder === 'asc'}
+										<ChevronUp className="size-2" />
+									{:else if sortOrder === 'desc'}
+										<ChevronDown className="size-2" />
+									{/if}
+								</span>
+							{/if}
+						</div>
+					</th>
+
+					<!-- Actions column - minimal width -->
+					<th scope="col" class="px-2 py-1.5 w-10 text-right">
+						<span class="sr-only">{$i18n.t('Actions')}</span>
+					</th>
+				</tr>
+			</thead>
+
+			<tbody>
+				{#each sortedDisplayFeedbacks as feedback (feedback.id)}
+					{@const conversation = extractConversation(feedback)}
+					<tr
+						class="bg-white dark:bg-gray-900 dark:border-gray-850 text-xs hover:bg-gray-50 dark:hover:bg-gray-850"
+					>
+						<!-- User cell - explicitly centered to match header -->
+						<td class="px-2 py-1.5 text-center">
+							<div class="flex items-center justify-center">
+								<Tooltip content={feedback?.user?.name}>
+									<div class="flex-shrink-0">
+										<img
+											src={feedback?.user?.profile_image_url ?? '/user.png'}
+											alt={feedback?.user?.name}
+											class="size-5 rounded-full object-cover shrink-0 mx-auto"
+										/>
+									</div>
+								</Tooltip>
+							</div>
+						</td>
+
+						<!-- Model cell - ensure left alignment to match header -->
+						<td class="px-3 py-1.5">
+							<div class="flex flex-col overflow-hidden">
+								<div
+									class="font-medium text-[#767676] dark:text-gray-400 whitespace-nowrap overflow-hidden text-ellipsis"
+								>
+									{feedback.data?.model_id || '-'}
+								</div>
+								{#if feedback.data?.sibling_model_ids?.length}
+									<Tooltip content={feedback.data.sibling_model_ids.join(', ')}>
+										<div class="text-[0.65rem] text-[#767676] dark:text-gray-400 line-clamp-1">
+											{#if feedback.data.sibling_model_ids.length > 2}
+												{feedback.data.sibling_model_ids.slice(0, 2).join(', ')}, {$i18n.t(
+													'and {{COUNT}} more',
+													{ COUNT: feedback.data.sibling_model_ids.length - 2 }
+												)}
+											{:else}
+												{feedback.data.sibling_model_ids.join(', ')}
+											{/if}
+										</div>
+									</Tooltip>
+								{/if}
+							</div>
+						</td>
+
+						<!-- Chat cell - explicitly centered to match header -->
+						<td class="px-1 py-1.5 text-center">
+							<div class="flex justify-center">
+								{#if conversation && conversation.length > 0}
+									<Tooltip content={$i18n.t('Chat')}>
+										<button
+											type="button"
+											class="w-fit text-sm px-1 py-1 hover:bg-black/5 dark:hover:bg-white/5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+											on:click={() => {
+												selectedFeedback = feedback;
+												showConversationModal = true;
+											}}
+											aria-label="View chat conversation for this feedback"
+										>
+											<ChatBubbles />
+										</button>
+									</Tooltip>
+								{:else}
+									<span class="text-[#757575] italic text-xs">
+										<span aria-hidden="true">-</span>
+										<span class="sr-only">{$i18n.t('No chat available')}</span>
+									</span>
+								{/if}
+							</div>
+						</td>
+
+						<!-- Result cell - left aligned to match header -->
+						<td class="px-1 py-1.5">
+							<div class="w-full flex">
+								{#if feedback.data.rating.toString() === '1'}
+									<Badge type="info" content={$i18n.t('Won')} />
+								{:else if feedback.data.rating.toString() === '0'}
+									<Badge type="muted" content={$i18n.t('Draw')} />
+								{:else if feedback.data.rating.toString() === '-1'}
+									<Badge type="error" content={$i18n.t('Lost')} />
+								{/if}
+							</div>
+						</td>
+
+						<!-- Rating cell - left aligned to match header -->
+						<td class="px-1 py-1.5">
+							<div class="w-full flex">
+								{#if feedback.data.details?.rating}
+									<div
+										class="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[#6a6a6a] dark:text-gray-300"
+									>
+										{feedback.data.details.rating}/10
+									</div>
+								{:else}
+									<span>-</span>
+								{/if}
+							</div>
+						</td>
+
+						<!-- Reason cell - ensure left alignment to match header -->
+						<td class="px-3 py-1.5 min-w-0">
+							{#if feedback.data.reason}
+								<Tooltip content={feedback.data.reason}>
+									<div class="line-clamp-1 overflow-hidden text-ellipsis">
+										{#if feedback.data.reason === 'accurate_information'}
+											{$i18n.t('Accurate information')}
+										{:else if feedback.data.reason === 'followed_instructions_perfectly'}
+											{$i18n.t('Followed instructions perfectly')}
+										{:else if feedback.data.reason === 'showcased_creativity'}
+											{$i18n.t('Showcased creativity')}
+										{:else if feedback.data.reason === 'positive_attitude'}
+											{$i18n.t('Positive attitude')}
+										{:else if feedback.data.reason === 'attention_to_detail'}
+											{$i18n.t('Attention to detail')}
+										{:else if feedback.data.reason === 'thorough_explanation'}
+											{$i18n.t('Thorough explanation')}
+										{:else if feedback.data.reason === 'dont_like_the_style'}
+											{$i18n.t("Don't like the style")}
+										{:else if feedback.data.reason === 'too_verbose'}
+											{$i18n.t('Too verbose')}
+										{:else if feedback.data.reason === 'not_helpful'}
+											{$i18n.t('Not helpful')}
+										{:else if feedback.data.reason === 'not_factually_correct'}
+											{$i18n.t('Not factually correct')}
+										{:else if feedback.data.reason === 'didnt_fully_follow_instructions'}
+											{$i18n.t("Didn't fully follow instructions")}
+										{:else if feedback.data.reason === 'refused_when_it_shouldnt_have'}
+											{$i18n.t("Refused when it shouldn't have")}
+										{:else if feedback.data.reason === 'being_lazy'}
+											{$i18n.t('Being lazy')}
+										{:else if feedback.data.reason === 'other'}
+											{$i18n.t('Other')}
+										{:else}
+											{feedback.data.reason}
+										{/if}
+									</div>
+								</Tooltip>
+							{:else}
+								<div class="text-center sm:text-left">-</div>
+							{/if}
+						</td>
+
+						<!-- Comment cell - ensure left alignment to match header -->
+						<td class="px-3 py-1.5 min-w-0">
+							{#if feedback.data.comment}
+								<Tooltip content={feedback.data.comment}>
+									<div class="line-clamp-1 overflow-hidden text-ellipsis">
+										{feedback.data.comment}
+									</div>
+								</Tooltip>
+							{:else}
+								<div class="text-center sm:text-left">-</div>
+							{/if}
+						</td>
+
+						<!-- Tags cell - ensure left alignment to match header -->
+						<td class="px-3 py-1.5">
+							{#if feedback.data.tags?.length > 0}
+								<div class="flex flex-wrap gap-1">
+									{#each feedback.data.tags.slice(0, 2) as tag}
+										<Badge type="muted" content={tag} />
+									{/each}
+									{#if feedback.data.tags.length > 2}
+										<Tooltip content={feedback.data.tags.slice(2).join(', ')}>
+											<Badge type="muted" content={`+${feedback.data.tags.length - 2}`} />
+										</Tooltip>
+									{/if}
+								</div>
+							{:else}
+								<div class="text-center sm:text-left">-</div>
+							{/if}
+						</td>
+
+						<td class="px-3 py-1.5 text-right text-xs" style="min-width: 90px;">
+							<time datetime={new Date(feedback.updated_at * 1000).toISOString()}>
+								{dayjs(feedback.updated_at * 1000).fromNow()}
+							</time>
+						</td>
+
+						<!-- Actions cell - ensure right alignment to match header -->
+						<td class="px-2 py-1.5 text-right">
+							<div class="flex justify-end items-center">
+								<FeedbackMenu
+									on:delete={() => {
+										deleteFeedbackHandler(feedback.id);
+									}}
+								>
+									<div
+										class="inline-flex text-sm p-1 dark:text-gray-300 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-xl cursor-pointer"
+									>
+										<EllipsisHorizontal />
+									</div>
+								</FeedbackMenu>
+							</div>
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
+</div>
+
+<FeedbackConversationModal bind:show={showConversationModal} feedback={selectedFeedback} />
+
+{#if totalFeedbackCount > feedbacksPerPage}
+	<Pagination bind:page count={totalFeedbackCount} perPage={feedbacksPerPage} />
 {/if}

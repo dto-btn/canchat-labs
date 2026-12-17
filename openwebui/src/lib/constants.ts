@@ -1,33 +1,29 @@
+import { browser, dev } from '$app/environment';
 // import { version } from '../../package.json';
 
-// LICENSE covers this Open WebUI branding surface, including name, logo,
-// visual, textual, symbolic identifiers, metadata, and surrounding UI.
-// Do not alter, remove, obscure, or replace it except as LICENSE permits:
-// https://docs.openwebui.com/license.
 export const APP_NAME = 'Open WebUI';
 
-export const WEBUI_HOSTNAME = '';
-export const WEBUI_BASE_URL = '';
+export const WEBUI_HOSTNAME = browser ? (dev ? `${location.hostname}:8080` : ``) : '';
+export const WEBUI_BASE_URL = browser ? (dev ? `http://${WEBUI_HOSTNAME}` : ``) : ``;
 export const WEBUI_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1`;
 
 export const OLLAMA_API_BASE_URL = `${WEBUI_BASE_URL}/ollama`;
 export const OPENAI_API_BASE_URL = `${WEBUI_BASE_URL}/openai`;
+export const MCP_API_BASE_URL = `${WEBUI_BASE_URL}/mcp`;
 export const AUDIO_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1/audio`;
 export const IMAGES_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1/images`;
-export const VIDEOS_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1/videos`;
 export const RETRIEVAL_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1/retrieval`;
 
-export const COMMUNITY_ORIGINS = [
-	'https://openwebui.com',
-	'https://www.openwebui.com',
-	'http://localhost:9999'
-];
+export const TERMS_SUPPORT_EMAIL = 'ssc.canchat-support-assistance-canchat.spc@ssc-spc.gc.ca';
+export const TERMS_MAX_RETRY_ATTEMPTS = 3;
+export const TERMS_RETRY_DELAY_MS = 600;
+export const TERMS_VERSION = '3.0.1';
+export const TERMS_VERSION_DATE = new Date('2026-10-26');
+export const OLA_ENGLISH_TERMS_PATH = '/en/terms';
+export const OLA_FRENCH_TERMS_PATH = '/fr/conditions';
 
-// The version changes, but the promise must not. Let what
-// was built here keep its word across every release.
 export const WEBUI_VERSION = APP_VERSION;
 export const WEBUI_BUILD_HASH = APP_BUILD_HASH;
-export const WEBUI_BUILD_CHANNEL = APP_BUILD_CHANNEL;
 export const REQUIRED_OLLAMA_VERSION = '0.1.16';
 
 export const SUPPORTED_FILE_TYPE = [
@@ -40,9 +36,6 @@ export const SUPPORTED_FILE_TYPE = [
 	'text/x-python',
 	'text/css',
 	'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-	'application/vnd.oasis.opendocument.text',
-	'application/vnd.oasis.opendocument.spreadsheet',
-	'application/vnd.oasis.opendocument.presentation',
 	'application/octet-stream',
 	'application/x-javascript',
 	'text/markdown',
@@ -101,34 +94,15 @@ export const SUPPORTED_FILE_EXTENSIONS = [
 	'svelte',
 	'doc',
 	'docx',
-	'odt',
 	'pdf',
 	'csv',
 	'txt',
 	'xls',
 	'xlsx',
-	'ods',
 	'pptx',
 	'ppt',
-	'odp',
 	'msg'
 ];
-
-export const DEFAULT_CAPABILITIES = {
-	file_context: undefined as boolean | undefined,
-	vision: true,
-	file_upload: true,
-	web_search: true,
-	image_generation: true,
-	video_generation: true,
-	code_interpreter: true,
-	terminal: true,
-	citations: true,
-	status_updates: true,
-	usage: undefined,
-	memory: true,
-	builtin_tools: true
-};
 
 export const PASTED_TEXT_CHARACTER_LIMIT = 1000;
 

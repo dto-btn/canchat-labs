@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto } from '$lib/navigation';
 	import { onMount } from 'svelte';
 
 	onMount(() => {
-		goto('/admin/functions/create', { replaceState: true });
+		goto('/admin/functions/create');
 	});
 </script>

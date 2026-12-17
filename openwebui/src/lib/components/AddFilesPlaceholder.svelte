@@ -1,13 +1,14 @@
 <script>
-	import { getContext } from 'svelte';
+	import { getI18n } from '$lib/utils/context';
 
 	export let title = '';
 	export let content = '';
-	const i18n = getContext('i18n');
+	const i18n = getI18n();
 </script>
 
 <div class="px-3">
-	<div class="text-center dark:text-base-0 text-2xl font-normal z-50" role="heading" aria-level="2">
+	<div class="text-center text-6xl mb-3">📄</div>
+	<div class="text-center dark:text-white text-xl font-semibold z-50">
 		{#if title}
 			{title}
 		{:else}
@@ -16,11 +17,11 @@
 	</div>
 
 	<slot
-		><div class="px-2 mt-2 text-center text-base-700 dark:text-base-200 w-full">
+		><div class="px-2 mt-2 text-center text-sm dark:text-gray-200 w-full">
 			{#if content}
 				{content}
 			{:else}
-				{$i18n.t('Drop any files here to upload')}
+				{$i18n.t('Drop any files here to add to the chat')}
 			{/if}
 		</div>
 	</slot>

@@ -1,221 +1,90 @@
 <script lang="ts">
-	import '$lib/utils/codemirror';
+	import { getI18n } from '$lib/utils/context';
 
 	import { basicSetup, EditorView } from 'codemirror';
 	import { keymap, placeholder } from '@codemirror/view';
-	import { Compartment, EditorState } from '@codemirror/state';
+	import { Compartment, EditorState, Prec } from '@codemirror/state';
 
-	import { acceptCompletion } from '@codemirror/autocomplete';
+	import { acceptCompletion, completionStatus } from '@codemirror/autocomplete';
 	import { indentWithTab } from '@codemirror/commands';
 
-	import { indentUnit } from '@codemirror/language';
+	import { indentUnit, LanguageDescription } from '@codemirror/language';
 	import { languages } from '@codemirror/language-data';
 
 	import { oneDark } from '@codemirror/theme-one-dark';
 
-	import { onMount, createEventDispatcher, getContext, tick, onDestroy } from 'svelte';
-
-	import { createPyodideWorker } from '$lib/pyodide/createPyodideWorker';
+	import { onMount, createEventDispatcher, tick } from 'svelte';
 
 	import { formatPythonCode } from '$lib/apis/utils';
 	import { toast } from 'svelte-sonner';
-	import { user } from '$lib/stores';
 
 	const dispatch = createEventDispatcher();
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const i18n = getI18n();
 
 	export let boilerplate = '';
 	export let value = '';
-	export let className = 'text-sm';
-	export let readOnly = false;
-
-	export let onSave = () => {};
-	export let onChange: (value: string) => void = () => {};
-
 	let _value = '';
 
-	$: if (value !== undefined) {
+	$: if (value) {
 		updateValue();
 	}
 
 	const updateValue = () => {
 		if (_value !== value) {
-			const changes = findChanges(_value, value);
 			_value = value;
-
-			if (codeEditor && changes.length > 0) {
-				codeEditor.dispatch({ changes });
+			if (codeEditor) {
+				codeEditor.dispatch({
+					changes: [{ from: 0, to: codeEditor.state.doc.length, insert: _value }]
+				});
 			}
 		}
 	};
 
-	/**
-	 * Finds multiple diffs in two strings and generates minimal change edits.
-	 */
-	function findChanges(oldStr: string, newStr: string) {
-		// Find the start of the difference
-		let start = 0;
-		while (start < oldStr.length && start < newStr.length && oldStr[start] === newStr[start]) {
-			start++;
-		}
-		// If equal, nothing to change
-		if (oldStr === newStr) return [];
-		// Find the end of the difference by comparing backwards
-		let endOld = oldStr.length,
-			endNew = newStr.length;
-		while (endOld > start && endNew > start && oldStr[endOld - 1] === newStr[endNew - 1]) {
-			endOld--;
-			endNew--;
-		}
-		return [
-			{
-				from: start,
-				to: endOld,
-				insert: newStr.slice(start, endNew)
-			}
-		];
-	}
-
 	export let id = '';
 	export let lang = '';
-	export let ariaLabel = '';
+	// Set at initialization: response blocks and standalone editors use different keymaps.
+	export let keyboardNavigation = false;
 
-	let codeEditor: EditorView | null = null;
-	let codeEditorContainerElement: HTMLDivElement | undefined = undefined;
+	let codeEditor: EditorView;
 
-	export const focus = () => {
+	export const focusEditor = () => {
 		codeEditor?.focus();
 	};
 
 	let isDarkMode = false;
 	let editorTheme = new Compartment();
 	let editorLanguage = new Compartment();
-	const editorPlaceholder = new Compartment();
-	const editorReadOnly = new Compartment();
-	$: if (codeEditor) {
-		codeEditor.dispatch({
-			effects: editorReadOnly.reconfigure([
-				EditorState.readOnly.of(readOnly),
-				EditorView.editable.of(!readOnly)
-			])
-		});
-	}
-	$: if (codeEditor) {
-		codeEditor.dispatch({
-			effects: editorPlaceholder.reconfigure(
-				readOnly ? [] : placeholder($i18n.t('Enter your code here...'))
-			)
-		});
-	}
 
+	languages.push(
+		LanguageDescription.of({
+			name: 'HCL',
+			extensions: ['hcl', 'tf'],
+			load() {
+				return import('codemirror-lang-hcl').then((m) => m.hcl());
+			}
+		})
+	);
 	const getLang = async () => {
 		const language = languages.find((l) => l.alias.includes(lang));
 		return await language?.load();
 	};
 
-	let pyodideWorkerInstance = null;
-
-	const getPyodideWorker = () => {
-		if (!pyodideWorkerInstance) {
-			pyodideWorkerInstance = createPyodideWorker();
-		}
-		return pyodideWorkerInstance;
-	};
-
-	// Generate unique IDs for requests
-	let _formatReqId = 0;
-
-	const formatPythonCodePyodide = (code) => {
-		return new Promise((resolve, reject) => {
-			const id = `format-${++_formatReqId}`;
-			let timeout;
-			const worker = getPyodideWorker();
-
-			const startTag = `--||CODE-START-${id}||--`;
-			const endTag = `--||CODE-END-${id}||--`;
-
-			const script = `
-import black
-print("${startTag}")
-print(black.format_str("""${code.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/"/g, '\\"')}""", mode=black.Mode()))
-print("${endTag}")
-`;
-
-			const packages = ['black'];
-
-			function handleMessage(event) {
-				const { id: eventId, stdout, stderr } = event.data;
-				if (eventId !== id) return; // Only handle our message
-				clearTimeout(timeout);
-				worker.removeEventListener('message', handleMessage);
-				worker.removeEventListener('error', handleError);
-
-				if (stderr) {
-					reject(stderr);
-				} else {
-					function extractBetweenDelimiters(stdout, start, end) {
-						console.log('stdout', stdout);
-						const startIdx = stdout.indexOf(start);
-						const endIdx = stdout.indexOf(end, startIdx + start.length);
-						if (startIdx === -1 || endIdx === -1) return null;
-						return stdout.slice(startIdx + start.length, endIdx).trim();
-					}
-
-					const formatted = extractBetweenDelimiters(
-						stdout && typeof stdout === 'string' ? stdout : '',
-						startTag,
-						endTag
-					);
-
-					resolve({ code: formatted });
-				}
-			}
-
-			function handleError(event) {
-				clearTimeout(timeout);
-				worker.removeEventListener('message', handleMessage);
-				worker.removeEventListener('error', handleError);
-				reject(event.message || 'Pyodide worker error');
-			}
-
-			worker.addEventListener('message', handleMessage);
-			worker.addEventListener('error', handleError);
-
-			// Send to worker
-			worker.postMessage({ id, code: script, packages });
-
-			// Timeout
-			timeout = setTimeout(() => {
-				worker.removeEventListener('message', handleMessage);
-				worker.removeEventListener('error', handleError);
-				try {
-					worker.terminate();
-				} catch {}
-				pyodideWorkerInstance = null;
-				reject('Execution Time Limit Exceeded');
-			}, 60000);
-		});
-	};
-
 	export const formatPythonCodeHandler = async () => {
-		if (readOnly) return false;
 		if (codeEditor) {
-			const res = await (
-				$user?.role === 'admin'
-					? formatPythonCode(localStorage.token, _value)
-					: formatPythonCodePyodide(_value)
-			).catch((error) => {
+			const res = await formatPythonCode(_value).catch((error) => {
 				toast.error(`${error}`);
 				return null;
 			});
-			if (!readOnly && res && typeof res.code === 'string') {
-				const formattedCode = res.code;
+
+			const formattedResponse = res as { code?: string } | null;
+			if (formattedResponse?.code) {
+				const formattedCode = formattedResponse.code;
 				codeEditor.dispatch({
 					changes: [{ from: 0, to: codeEditor.state.doc.length, insert: formattedCode }]
 				});
 
 				_value = formattedCode;
-				if (!readOnly) onChange(_value);
+				dispatch('change', { value: _value });
 				await tick();
 
 				toast.success($i18n.t('Code formatted successfully'));
@@ -228,16 +97,30 @@ print("${endTag}")
 
 	let extensions = [
 		basicSetup,
-		EditorView.contentAttributes.of({ tabindex: '0' }),
-		EditorView.contentAttributes.of(ariaLabel ? { 'aria-label': ariaLabel } : {}),
 		keymap.of([{ key: 'Tab', run: acceptCompletion }, indentWithTab]),
+		...(keyboardNavigation
+			? [
+					EditorView.contentAttributes.of({ tabindex: '-1' }),
+					Prec.highest(
+						keymap.of([
+							{
+								key: 'Escape',
+								run: (view) => {
+									if (completionStatus(view.state) === 'active') return false;
+									dispatch('exit');
+									return true;
+								}
+							}
+						])
+					)
+				]
+			: []),
 		indentUnit.of('    '),
-		editorPlaceholder.of([]),
-		editorReadOnly.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+		placeholder('Enter your code here...'),
 		EditorView.updateListener.of((e) => {
 			if (e.docChanged) {
 				_value = e.state.doc.toString();
-				if (!readOnly) onChange(_value);
+				dispatch('change', { value: _value });
 			}
 		}),
 		editorTheme.of([]),
@@ -258,22 +141,27 @@ print("${endTag}")
 	};
 
 	onMount(() => {
-		if (value === '' && !readOnly) {
+		if (value === '') {
 			value = boilerplate;
 		}
 
 		_value = value;
 
-		// Match the page theme; surprise floodlights are not an editor feature.
+		// Check if html class has dark mode
 		isDarkMode = document.documentElement.classList.contains('dark');
 
-		// Assemble the editor with the configured language and extensions.
+		// python code editor, highlight python code
+		const parentElement = document.getElementById(`code-textarea-${id}`);
+		if (!parentElement) {
+			return;
+		}
+
 		codeEditor = new EditorView({
 			state: EditorState.create({
 				doc: _value,
 				extensions: extensions
 			}),
-			parent: codeEditorContainerElement
+			parent: parentElement
 		});
 
 		if (isDarkMode) {
@@ -296,7 +184,7 @@ print("${endTag}")
 							});
 						} else {
 							codeEditor.dispatch({
-								effects: editorTheme.reconfigure()
+								effects: editorTheme.reconfigure([])
 							});
 						}
 					}
@@ -309,21 +197,14 @@ print("${endTag}")
 			attributeFilter: ['class']
 		});
 
-		const keydownHandler = async (e) => {
-			if (!codeEditor?.hasFocus) return;
+		const keydownHandler = async (e: any) => {
 			if ((e.ctrlKey || e.metaKey) && e.key === 's') {
 				e.preventDefault();
-
-				if (!readOnly) onSave();
+				dispatch('save');
 			}
 
-			// Format Python code when Ctrl + Shift + F is pressed (the formatter is Black)
-			if (
-				(lang.toLowerCase() === 'python' || lang.toLowerCase() === 'py') &&
-				(e.ctrlKey || e.metaKey) &&
-				e.shiftKey &&
-				e.key.toLowerCase() === 'f'
-			) {
+			// Format code when Ctrl + Shift + F is pressed
+			if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'f') {
 				e.preventDefault();
 				await formatPythonCodeHandler();
 			}
@@ -334,23 +215,8 @@ print("${endTag}")
 		return () => {
 			observer.disconnect();
 			document.removeEventListener('keydown', keydownHandler);
-			// Must destroy EditorView so CodeMirror releases internal DOMObserver and DOM refs
-			if (codeEditor) {
-				codeEditor.destroy();
-				codeEditor = null;
-			}
 		};
-	});
-
-	onDestroy(() => {
-		if (pyodideWorkerInstance) {
-			pyodideWorkerInstance.terminate();
-		}
 	});
 </script>
 
-<div
-	bind:this={codeEditorContainerElement}
-	id="code-textarea-{id}"
-	class="{className} h-full w-full min-w-0 overflow-hidden"
-/>
+<div id="code-textarea-{id}" class="h-full w-full" />

@@ -1,205 +1,344 @@
 <script lang="ts">
-	import { getContext, tick } from 'svelte';
-	import { positionSelectionToolbar } from '$lib/utils/selectionToolbar';
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	import { getI18n } from '$lib/utils/context';
+
+	import { toast } from 'svelte-sonner';
+
+	import { tick } from 'svelte';
+	const i18n = getI18n();
+
+	import { chatCompletion } from '$lib/apis/openai';
 
 	import ChatBubble from '$lib/components/icons/ChatBubble.svelte';
-	import Annotation from '$lib/components/icons/Annotation.svelte';
-	import LightBulb from '$lib/components/icons/LightBulb.svelte';
+	import LightBlub from '$lib/components/icons/LightBlub.svelte';
+	import Markdown from '../Messages/Markdown.svelte';
+	import Skeleton from '../Messages/Skeleton.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
 	export let id = '';
-	export let range: Range | null = null;
-	export let selectedText = '';
-	export let onComment: (() => void) | null = null;
-
-	export let actions = [];
-	export let onSetInputText = (text) => {};
+	export let model: any = null;
+	export let messages: any[] = [];
+	export let onAdd: (payload: {
+		modelId: string;
+		parentId: string;
+		messages: any[];
+	}) => void = () => {};
 
 	let floatingInput = false;
-	let selectedAction = null;
 
+	let selectedText = '';
 	let floatingInputValue = '';
 
-	const portal = (node: HTMLElement) => {
-		document.body.appendChild(node);
-		return {
-			destroy() {
-				node.remove();
-			}
-		};
+	let prompt = '';
+	let responseContent: any = null;
+	let responseDone = false;
+
+	const autoScroll = async () => {
+		// Scroll to bottom only if the scroll is at the bottom give 50px buffer
+		const responseContainer = document.getElementById('response-container');
+		if (
+			responseContainer.scrollHeight - responseContainer.clientHeight <=
+			responseContainer.scrollTop + 50
+		) {
+			responseContainer.scrollTop = responseContainer.scrollHeight;
+		}
 	};
 
-	$: DEFAULT_ACTIONS = [
-		{
-			id: 'ask',
-			label: $i18n.t('Ask'),
-			icon: ChatBubble,
-			input: true,
-			prompt: `{{SELECTED_CONTENT}}\n\n\n{{INPUT_CONTENT}}`
-		},
-		{
-			id: 'explain',
-			label: $i18n.t('Explain'),
-			icon: LightBulb,
-			prompt: `{{SELECTED_CONTENT}}\n\n\n${$i18n.t('Explain')}`
-		}
-	];
-
-	$: displayActions = actions.length ? actions : DEFAULT_ACTIONS;
-
-	const actionHandler = (actionId) => {
-		let selectedContent = selectedText
-			.split('\n')
-			.map((line) => `> ${line}`)
-			.join('\n');
-
-		let selectedAction = displayActions.find((action) => action.id === actionId);
-		if (!selectedAction) {
+	const askHandler = async () => {
+		if (!model) {
+			toast.error('Model not selected');
 			return;
 		}
+		prompt = `${floatingInputValue}\n\`\`\`\n${selectedText}\n\`\`\``;
+		floatingInputValue = '';
 
-		let prompt = selectedAction?.prompt ?? '';
-
-		// Handle: {{variableId|tool:id="toolId"}} pattern
-		// This regex captures variableId and toolId from {{variableId|tool:id="toolId"}}
-		const varToolPattern = /\{\{(.*?)\|tool:id="([^"]+)"\}\}/g;
-		prompt = prompt.replace(varToolPattern, (match, variableId, toolId) => {
-			return variableId; // Replace with just variableId
+		responseContent = '';
+		const [res, controller] = await chatCompletion(getRequestToken(), {
+			model: model,
+			messages: [
+				...messages,
+				{
+					role: 'user',
+					content: prompt
+				}
+			].map((message) => ({
+				role: message.role,
+				content: message.content
+			})),
+			stream: true // Enable streaming
 		});
 
-		// legacy {{TOOL:toolId}} pattern (for backward compatibility)
-		let toolIdPattern = /\{\{TOOL:([^\}]+)\}\}/g;
+		if (res && res.ok) {
+			const reader = res.body.getReader();
+			const decoder = new TextDecoder();
 
-		// Remove all TOOL placeholders from the prompt
-		prompt = prompt.replace(toolIdPattern, '');
+			const processStream = async () => {
+				while (true) {
+					// Read data chunks from the response stream
+					const { done, value } = await reader.read();
+					if (done) {
+						break;
+					}
 
-		if (prompt.includes('{{INPUT_CONTENT}}') && floatingInput) {
-			prompt = prompt.replace('{{INPUT_CONTENT}}', () => floatingInputValue);
-			floatingInputValue = '';
+					// Decode the received chunk
+					const chunk = decoder.decode(value, { stream: true });
+
+					// Process lines within the chunk
+					const lines = chunk.split('\n').filter((line) => line.trim() !== '');
+
+					for (const line of lines) {
+						if (line.startsWith('data: ')) {
+							if (line.startsWith('data: [DONE]')) {
+								responseDone = true;
+
+								await tick();
+								autoScroll();
+								continue;
+							} else {
+								// Parse the JSON chunk
+								try {
+									const data = JSON.parse(line.slice(6));
+
+									// Append the `content` field from the "choices" object
+									if (data.choices && data.choices[0]?.delta?.content) {
+										responseContent += data.choices[0].delta.content;
+
+										autoScroll();
+									}
+								} catch (e: any) {
+									console.error(e);
+								}
+							}
+						}
+					}
+				}
+			};
+
+			// Process the stream in the background
+			await processStream();
+		} else {
+			toast.error('An error occurred while fetching the explanation');
 		}
+	};
 
-		prompt = prompt.replace('{{CONTENT}}', () => selectedText);
-		prompt = prompt.replace('{{SELECTED_CONTENT}}', () => selectedContent);
+	const explainHandler = async () => {
+		if (!model) {
+			toast.error('Model not selected');
+			return;
+		}
+		prompt = `Explain this section to me in more detail\n\n\`\`\`\n${selectedText}\n\`\`\``;
 
-		// Prepopulate the main chat input instead of inline streaming
-		onSetInputText(prompt);
-		closeHandler();
+		responseContent = '';
+		const [res, controller] = await chatCompletion(getRequestToken(), {
+			model: model,
+			messages: [
+				...messages,
+				{
+					role: 'user',
+					content: prompt
+				}
+			].map((message) => ({
+				role: message.role,
+				content: message.content
+			})),
+			stream: true // Enable streaming
+		});
+
+		if (res && res.ok) {
+			const reader = res.body.getReader();
+			const decoder = new TextDecoder();
+
+			const processStream = async () => {
+				while (true) {
+					// Read data chunks from the response stream
+					const { done, value } = await reader.read();
+					if (done) {
+						break;
+					}
+
+					// Decode the received chunk
+					const chunk = decoder.decode(value, { stream: true });
+
+					// Process lines within the chunk
+					const lines = chunk.split('\n').filter((line) => line.trim() !== '');
+
+					for (const line of lines) {
+						if (line.startsWith('data: ')) {
+							if (line.startsWith('data: [DONE]')) {
+								responseDone = true;
+
+								await tick();
+								autoScroll();
+								continue;
+							} else {
+								// Parse the JSON chunk
+								try {
+									const data = JSON.parse(line.slice(6));
+
+									// Append the `content` field from the "choices" object
+									if (data.choices && data.choices[0]?.delta?.content) {
+										responseContent += data.choices[0].delta.content;
+
+										autoScroll();
+									}
+								} catch (e: any) {
+									console.error(e);
+								}
+							}
+						}
+					}
+				}
+			};
+
+			// Process the stream in the background
+			await processStream();
+		} else {
+			toast.error('An error occurred while fetching the explanation');
+		}
+	};
+
+	const addHandler = async () => {
+		const messages = [
+			{
+				role: 'user',
+				content: prompt
+			},
+			{
+				role: 'assistant',
+				content: responseContent
+			}
+		];
+
+		onAdd({
+			modelId: model,
+			parentId: id,
+			messages: messages
+		});
 	};
 
 	export const closeHandler = () => {
-		selectedAction = null;
+		responseContent = null;
+		responseDone = false;
 		floatingInput = false;
 		floatingInputValue = '';
 	};
-
-	const paintSelection = (range: Range | null) => {
-		const highlights = (window.CSS as any)?.highlights;
-		const HighlightClass = (window as any).Highlight;
-		if (!highlights || !HighlightClass) return;
-		if (range) highlights.set('floating-selection', new HighlightClass(range));
-		else highlights.delete('floating-selection');
-	};
-
-	$: paintSelection(floatingInput ? range : null);
 </script>
 
 <div
-	use:portal
-	use:positionSelectionToolbar={range}
 	id={`floating-buttons-${id}`}
-	class="fixed max-w-[calc(100vw-1rem)] rounded-lg text-xs z-9999"
-	style:display={range ? undefined : 'none'}
+	class="absolute rounded-lg mt-1 text-xs z-[9999]"
+	style="display: none"
 >
-	{#if !floatingInput}
-		<div
-			class="flex flex-row flex-wrap shrink-0 p-0.5 bg-base-0 dark:bg-base-850 dark:text-base-100 text-medium rounded-xl shadow-xl border border-base-100 dark:border-base-800"
-		>
-			{#each displayActions as action}
+	{#if responseContent === null}
+		{#if !floatingInput}
+			<div
+				class="flex flex-row gap-0.5 shrink-0 p-1 bg-white dark:bg-gray-850 dark:text-gray-100 text-medium rounded-lg shadow-xl"
+			>
 				<button
-					aria-label={action.label}
-					class="px-1.5 py-[0.0625rem] min-h-9 sm:min-h-0 hover:bg-base-50 dark:hover:bg-base-800 rounded-xl flex items-center gap-1 min-w-fit transition"
+					class="px-1 hover:bg-gray-50 dark:hover:bg-gray-800 rounded flex items-center gap-1 min-w-fit"
 					on:click={async () => {
-						selectedAction = action;
+						selectedText = window.getSelection().toString();
+						floatingInput = true;
 
-						if (action.prompt.includes('{{INPUT_CONTENT}}')) {
-							floatingInput = true;
-							floatingInputValue = '';
+						await tick();
+						setTimeout(() => {
+							const input = document.getElementById('floating-message-input');
+							if (input) {
+								input.focus();
+							}
+						}, 0);
+					}}
+				>
+					<ChatBubble className="size-3 shrink-0" />
 
-							await tick();
-							setTimeout(() => {
-								const input = document.getElementById('floating-message-input');
-								if (input) {
-									input.focus();
-								}
-							}, 0);
-						} else {
-							actionHandler(action.id);
+					<div class="shrink-0">{$i18n.t('Ask')}</div>
+				</button>
+				<button
+					class="px-1 hover:bg-gray-50 dark:hover:bg-gray-800 rounded flex items-center gap-1 min-w-fit"
+					on:click={() => {
+						selectedText = window.getSelection().toString();
+						explainHandler();
+					}}
+				>
+					<LightBlub className="size-3 shrink-0" />
+
+					<div class="shrink-0">{$i18n.t('Explain')}</div>
+				</button>
+			</div>
+		{:else}
+			<div
+				class="py-1 flex dark:text-gray-100 bg-gray-50 dark:bg-gray-800 border dark:border-gray-800 w-72 rounded-full shadow-xl"
+			>
+				<input
+					type="text"
+					id="floating-message-input"
+					class="ml-5 bg-transparent outline-none w-full flex-1 text-sm"
+					placeholder={$i18n.t('Ask a question')}
+					bind:value={floatingInputValue}
+					on:keydown={(e) => {
+						if (e.key === 'Enter') {
+							askHandler();
 						}
 					}}
-				>
-					{#if action.icon}
-						<svelte:component this={action.icon} className="size-3 shrink-0" />
-					{/if}
-					<div class="shrink-0">{action.label}</div>
-				</button>
-			{/each}
-			{#if onComment}<button
-					type="button"
-					aria-label={$i18n.t('Comment')}
-					class="px-1.5 py-[0.0625rem] min-h-9 sm:min-h-0 hover:bg-base-50 dark:hover:bg-base-800 rounded-xl flex items-center gap-1 min-w-fit transition"
-					on:mousedown|preventDefault
-					on:click={onComment}
-					><Annotation className="size-3 shrink-0" /><span>{$i18n.t('Comment')}</span></button
-				>{/if}
-		</div>
-	{:else}
-		<div
-			class="py-1 flex dark:text-base-100 bg-base-0 dark:bg-base-850 border border-base-100 dark:border-base-800 w-72 max-w-full rounded-full shadow-xl"
-		>
-			<input
-				type="text"
-				id="floating-message-input"
-				class="ml-5 min-w-0 bg-transparent outline-hidden w-full flex-1 text-sm"
-				placeholder={$i18n.t('Ask a question')}
-				aria-label={$i18n.t('Ask a question')}
-				bind:value={floatingInputValue}
-				on:keydown={(e) => {
-					if (e.key === 'Enter') {
-						actionHandler(selectedAction?.id);
-					}
-				}}
-			/>
+				/>
 
-			<div class="ml-1 mr-1">
-				<button
-					aria-label={$i18n.t('Submit question')}
-					class="{floatingInputValue !== ''
-						? 'bg-base-1000 text-base-0 hover:bg-base-900 dark:bg-base-0 dark:text-base-1000 dark:hover:bg-base-100 '
-						: 'text-base-0 bg-base-200 dark:text-base-900 dark:bg-base-700 disabled'} transition rounded-full p-1.5 m-0.5 self-center"
-					on:click={() => {
-						actionHandler(selectedAction?.id);
-					}}
-				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						viewBox="0 0 16 16"
-						fill="currentColor"
-						class="size-4"
+				<div class="ml-1 mr-2">
+					<button
+						aria-label={$i18n.t('Send message')}
+						class="{floatingInputValue !== ''
+							? 'bg-black text-white hover:bg-gray-900 dark:bg-white dark:text-black dark:hover:bg-gray-100 '
+							: 'text-white bg-gray-200 dark:text-gray-900 dark:bg-gray-700 disabled'} transition rounded-full p-1.5 m-0.5 self-center"
+						on:click={() => {
+							askHandler();
+						}}
 					>
-						<path
-							fill-rule="evenodd"
-							d="M8 14a.75.75 0 0 1-.75-.75V4.56L4.03 7.78a.75.75 0 0 1-1.06-1.06l4.5-4.5a.75.75 0 0 1 1.06 0l4.5 4.5a.75.75 0 0 1-1.06 1.06L8.75 4.56v8.69A.75.75 0 0 1 8 14Z"
-							clip-rule="evenodd"
-						/>
-					</svg>
-				</button>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							viewBox="0 0 16 16"
+							fill="currentColor"
+							class="size-4"
+						>
+							<path
+								fill-rule="evenodd"
+								d="M8 14a.75.75 0 0 1-.75-.75V4.56L4.03 7.78a.75.75 0 0 1-1.06-1.06l4.5-4.5a.75.75 0 0 1 1.06 0l4.5 4.5a.75.75 0 0 1-1.06 1.06L8.75 4.56v8.69A.75.75 0 0 1 8 14Z"
+								clip-rule="evenodd"
+							/>
+						</svg>
+					</button>
+				</div>
+			</div>
+		{/if}
+	{:else}
+		<div class="bg-white dark:bg-gray-850 dark:text-gray-100 rounded-xl shadow-xl w-80 max-w-full">
+			<div
+				class="bg-gray-50/50 dark:bg-gray-800 dark:text-gray-100 text-medium rounded-xl px-3.5 py-3 w-full"
+			>
+				<div class="font-medium">
+					<Markdown id={`${id}-float-prompt`} content={prompt} />
+				</div>
+			</div>
+
+			<div
+				class="bg-white dark:bg-gray-850 dark:text-gray-100 text-medium rounded-xl px-3.5 py-3 w-full"
+			>
+				<div class=" max-h-80 overflow-y-auto w-full markdown-prose-xs" id="response-container">
+					{#if responseContent.trim() === ''}
+						<Skeleton size="sm" />
+					{:else}
+						<Markdown id={`${id}-float-response`} content={responseContent} />
+					{/if}
+
+					{#if responseDone}
+						<div class="flex justify-end pt-3 text-sm font-medium">
+							<button
+								class="px-3.5 py-1.5 text-sm font-medium bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full"
+								on:click={addHandler}
+							>
+								{$i18n.t('Add')}
+							</button>
+						</div>
+					{/if}
+				</div>
 			</div>
 		</div>
 	{/if}
 </div>
-
-<style>
-	:global(::highlight(floating-selection)) {
-		background-color: #fbbf2466;
-	}
-</style>

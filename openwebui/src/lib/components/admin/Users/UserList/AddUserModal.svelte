@@ -1,25 +1,30 @@
 <script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
 	import { toast } from 'svelte-sonner';
 	import { createEventDispatcher } from 'svelte';
-	import { onMount, getContext } from 'svelte';
 	import { addUser } from '$lib/apis/auths';
+	import {
+		countInvalidCsvRows,
+		decodeCsvText,
+		parseCsvUserRows,
+		type CsvUserImportError
+	} from './user-import';
 
 	import { WEBUI_BASE_URL } from '$lib/constants';
 
-	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
-	import { generateInitialsImage } from '$lib/utils';
-	import XMark from '$lib/components/icons/XMark.svelte';
-	import SensitiveInput from '$lib/components/common/SensitiveInput.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
-	const i18n: any = getContext('i18n');
+	const i18n = getI18n();
 	const dispatch = createEventDispatcher();
 
 	export let show = false;
 
 	let loading = false;
 	let tab = '';
-	let inputFiles;
+	let inputFiles: FileList | null = null;
+	let importErrors: CsvUserImportError[] = [];
 
 	let _user = {
 		name: '',
@@ -37,9 +42,26 @@
 		};
 	}
 
+	const resetUpload = () => {
+		inputFiles = null;
+		const uploadInputElement = document.getElementById('upload-user-csv-input') as HTMLInputElement;
+		if (uploadInputElement) uploadInputElement.value = '';
+	};
+
+	const downloadErrorReport = () => {
+		const report = importErrors
+			.map((error) => `Row ${error.rowNumber}: ${error.message}`)
+			.join('\n');
+		const link = document.createElement('a');
+		link.href = URL.createObjectURL(new Blob([report], { type: 'text/plain' }));
+		link.download = 'user-import-errors.txt';
+		link.click();
+		URL.revokeObjectURL(link.href);
+	};
+
 	const submitHandler = async () => {
-		const stopLoading = () => {
-			dispatch('save');
+		const stopLoading = (shouldDispatchSave = true) => {
+			if (shouldDispatchSave) dispatch('save');
 			loading = false;
 		};
 
@@ -47,12 +69,11 @@
 			loading = true;
 
 			const res = await addUser(
-				localStorage.token,
+				getRequestToken(),
 				_user.name,
 				_user.email,
 				_user.password,
-				_user.role,
-				generateInitialsImage(_user.name)
+				_user.role
 			).catch((error) => {
 				toast.error(`${error}`);
 			});
@@ -62,101 +83,82 @@
 				show = false;
 			}
 		} else {
-			if (inputFiles) {
+			if (inputFiles?.length) {
 				loading = true;
+				importErrors = [];
+				let userCount = 0;
 
-				const file = inputFiles[0];
-				const reader = new FileReader();
+				try {
+					const file = inputFiles[0];
+					const csv = decodeCsvText(await file.arrayBuffer());
+					const result = parseCsvUserRows(csv);
+					importErrors = [...result.errors];
 
-				reader.onload = async (e) => {
-					const csv = e.target.result;
-					const rows = csv.split('\n');
-
-					const validRows = [];
-
-					for (const [idx, row] of rows.entries()) {
-						const columns = row.split(',').map((col) => col.trim());
-						console.debug(idx, columns);
-
-						if (idx > 0 && !(columns.length === 1 && columns[0] === '')) {
-							if (
-								columns.length === 4 &&
-								['admin', 'user', 'pending'].includes(columns[3].toLowerCase())
-							) {
-								validRows.push({ idx, columns });
-							} else {
-								toast.error(`Row ${idx + 1}: invalid format.`);
-							}
+					for (const row of result.rows) {
+						try {
+							const res = await addUser(
+								getRequestToken(),
+								row.name,
+								row.email,
+								row.password,
+								row.role
+							);
+							if (res) userCount += 1;
+						} catch (error) {
+							importErrors = [...importErrors, { rowNumber: row.rowNumber, message: `${error}` }];
 						}
 					}
 
-					let userCount = 0;
-					const BATCH_SIZE = 10;
-
-					for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
-						const batch = validRows.slice(i, i + BATCH_SIZE);
-						const results = await Promise.allSettled(
-							batch.map(({ idx, columns }) =>
-								addUser(
-									localStorage.token,
-									columns[0],
-									columns[1],
-									columns[2],
-									columns[3].toLowerCase(),
-									generateInitialsImage(columns[0])
-								).catch((error) => {
-									toast.error(`Row ${idx + 1}: ${error}`);
-									return null;
-								})
-							)
+					if (userCount === 0) {
+						toast.error(
+							`No users were imported. Skipped ${countInvalidCsvRows(importErrors)} invalid rows.`
 						);
-
-						for (const result of results) {
-							if (result.status === 'fulfilled' && result.value) {
-								userCount++;
-							}
-						}
+					} else if (importErrors.length === 0) {
+						toast.success(`Successfully imported ${userCount} users.`);
+						show = false;
+					} else {
+						toast.success(
+							`Imported ${userCount} users. Skipped ${countInvalidCsvRows(importErrors)} invalid rows.`
+						);
 					}
-
-					toast.success(
-						$i18n.t('Successfully imported {{userCount}} users.', { userCount: userCount })
-					);
-					inputFiles = null;
-					const uploadInputElement = document.getElementById('upload-user-csv-input');
-
-					if (uploadInputElement) {
-						uploadInputElement.value = null;
-					}
-
-					stopLoading();
-				};
-
-				reader.readAsText(file, 'utf-8');
+				} catch (error) {
+					toast.error(`Unable to read or import the CSV file: ${error}`);
+				} finally {
+					resetUpload();
+					stopLoading(userCount > 0);
+				}
 			} else {
 				toast.error($i18n.t('File not found.'));
 			}
 		}
-
-		loading = false;
 	};
 </script>
 
-<Modal ariaLabel={$i18n.t('Add User')} size="sm" bind:show>
+<Modal size="sm" bind:show returnFocusSelector="#add-user">
 	<div>
-		<div class=" flex justify-between dark:text-base-300 px-4 pt-3 pb-1">
-			<div class=" text-sm font-medium self-center">{$i18n.t('Add User')}</div>
+		<div class=" flex justify-between dark:text-gray-300 px-5 pt-4 pb-2">
+			<div class=" text-lg font-medium self-center">{$i18n.t('Add User')}</div>
 			<button
-				class="self-center rounded-lg py-1 text-base-500 transition hover:text-base-700 dark:text-base-400 dark:hover:text-base-200 px-0"
 				aria-label={$i18n.t('Close')}
+				class="self-center"
 				on:click={() => {
 					show = false;
 				}}
 			>
-				<XMark className={'size-4'} />
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					viewBox="0 0 20 20"
+					fill="currentColor"
+					class="w-5 h-5"
+				>
+					<path
+						d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"
+					/>
+				</svg>
 			</button>
 		</div>
 
-		<div class="flex flex-col md:flex-row w-full px-4 pb-3 md:space-x-4 dark:text-base-200">
+		<div class="flex flex-col md:flex-row w-full px-4 pb-3 md:space-x-4 dark:text-gray-200">
 			<div class=" flex flex-col w-full sm:flex-row sm:justify-center sm:space-x-6">
 				<form
 					class="flex flex-col w-full"
@@ -165,12 +167,12 @@
 					}}
 				>
 					<div
-						class="flex -mt-2 mb-1.5 gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-normal bg-transparent dark:text-base-200"
+						class="flex -mt-2 mb-1.5 gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-medium rounded-full bg-transparent dark:text-gray-200"
 					>
 						<button
-							class="min-w-fit p-1.5 {tab === ''
+							class="min-w-fit rounded-full p-1.5 {tab === ''
 								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition"
+								: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition"
 							type="button"
 							on:click={() => {
 								tab = '';
@@ -178,9 +180,9 @@
 						>
 
 						<button
-							class="min-w-fit p-1.5 {tab === 'import'
+							class="min-w-fit rounded-full p-1.5 {tab === 'import'
 								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition"
+								: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition"
 							type="button"
 							on:click={() => {
 								tab = 'import';
@@ -191,32 +193,32 @@
 					<div class="px-1">
 						{#if tab === ''}
 							<div class="flex flex-col w-full mb-3">
-								<div class=" mb-1 text-xs text-base-500">{$i18n.t('Role')}</div>
+								<div class=" mb-1 text-xs text-gray-500">{$i18n.t('Role')}</div>
 
 								<div class="flex-1">
 									<select
-										class="w-full capitalize rounded-lg text-sm bg-transparent dark:disabled:text-base-500 outline-hidden"
+										class="w-full capitalize rounded-lg text-sm bg-transparent dark:disabled:text-gray-500 outline-none"
 										bind:value={_user.role}
-										aria-label={$i18n.t('Role')}
 										placeholder={$i18n.t('Enter Your Role')}
 										required
 									>
 										<option value="pending"> {$i18n.t('pending')} </option>
 										<option value="user"> {$i18n.t('user')} </option>
+										<option value="analyst"> {$i18n.t('analyst')} </option>
+										<option value="global_analyst"> {$i18n.t('global analyst')} </option>
 										<option value="admin"> {$i18n.t('admin')} </option>
 									</select>
 								</div>
 							</div>
 
 							<div class="flex flex-col w-full mt-1">
-								<div class=" mb-1 text-xs text-base-500">{$i18n.t('Name')}</div>
+								<div class=" mb-1 text-xs text-gray-500">{$i18n.t('Name')}</div>
 
 								<div class="flex-1">
 									<input
-										class="w-full text-sm bg-transparent disabled:text-base-500 dark:disabled:text-base-500 outline-hidden"
+										class="w-full text-sm bg-transparent disabled:text-gray-500 dark:disabled:text-gray-500 outline-none"
 										type="text"
 										bind:value={_user.name}
-										aria-label={$i18n.t('Name')}
 										placeholder={$i18n.t('Enter Your Full Name')}
 										autocomplete="off"
 										required
@@ -224,18 +226,16 @@
 								</div>
 							</div>
 
-							<hr class=" border-base-100/30 dark:border-base-850/30 my-2.5 w-full" />
+							<hr class=" border-gray-50 dark:border-gray-850 my-2.5 w-full" />
 
 							<div class="flex flex-col w-full">
-								<div class=" mb-1 text-xs text-base-500">{$i18n.t('Email')}</div>
+								<div class=" mb-1 text-xs text-gray-500">{$i18n.t('Email')}</div>
 
 								<div class="flex-1">
 									<input
-										class="w-full text-sm bg-transparent disabled:text-base-500 dark:disabled:text-base-500 outline-hidden"
-										type="text"
-										inputmode="email"
+										class="w-full text-sm bg-transparent disabled:text-gray-500 dark:disabled:text-gray-500 outline-none"
+										type="email"
 										bind:value={_user.email}
-										aria-label={$i18n.t('Email')}
 										placeholder={$i18n.t('Enter Your Email')}
 										required
 									/>
@@ -243,17 +243,15 @@
 							</div>
 
 							<div class="flex flex-col w-full mt-1">
-								<div class=" mb-1 text-xs text-base-500">{$i18n.t('Password')}</div>
+								<div class=" mb-1 text-xs text-gray-500">{$i18n.t('Password')}</div>
 
 								<div class="flex-1">
-									<SensitiveInput
-										class="w-full text-sm bg-transparent disabled:text-base-500 dark:disabled:text-base-500 outline-hidden"
+									<input
+										class="w-full text-sm bg-transparent disabled:text-gray-500 dark:disabled:text-gray-500 outline-none"
 										type="password"
 										bind:value={_user.password}
-										aria-label={$i18n.t('Password')}
 										placeholder={$i18n.t('Enter Your Password')}
 										autocomplete="off"
-										required
 									/>
 								</div>
 							</div>
@@ -269,47 +267,87 @@
 									/>
 
 									<button
-										class="w-full text-sm font-normal py-3 bg-transparent hover:bg-base-100 border border-dashed dark:border-base-850 dark:hover:bg-base-850 text-center rounded-xl"
+										class="w-full text-sm font-medium py-3 bg-transparent hover:bg-gray-100 border border-dashed dark:border-gray-800 dark:hover:bg-gray-850 text-center rounded-xl"
 										type="button"
 										on:click={() => {
 											document.getElementById('upload-user-csv-input')?.click();
 										}}
 									>
 										{#if inputFiles}
-											{$i18n.t('{{COUNT}} document(s) selected.', { COUNT: inputFiles.length })}
+											{inputFiles.length > 0 ? `${inputFiles.length}` : ''} document(s) selected.
 										{:else}
 											{$i18n.t('Click here to select a csv file.')}
 										{/if}
 									</button>
 								</div>
 
-								<div class=" text-xs text-base-500">
+								<div class=" text-xs text-gray-500">
 									ⓘ {$i18n.t(
 										'Ensure your CSV file includes 4 columns in this order: Name, Email, Password, Role.'
 									)}
 									<a
-										class="underline dark:text-base-200"
+										class="underline dark:text-gray-200"
 										href="{WEBUI_BASE_URL}/static/user-import.csv"
 									>
 										{$i18n.t('Click here to download user import template file.')}
 									</a>
 								</div>
+
+								{#if importErrors.length > 0}
+									<details class="mt-3 text-xs text-red-600 dark:text-red-400">
+										<summary>{importErrors.length} import error(s)</summary>
+										<ul class="mt-2 max-h-36 overflow-y-auto list-disc pl-4">
+											{#each importErrors as error}
+												<li>Row {error.rowNumber}: {error.message}</li>
+											{/each}
+										</ul>
+										{#if importErrors.length > 20}
+											<button class="mt-2 underline" type="button" on:click={downloadErrorReport}
+												>Download error report</button
+											>
+										{/if}
+									</details>
+								{/if}
 							</div>
 						{/if}
 					</div>
 
-					<div class="flex justify-end pt-3 text-sm font-normal">
+					<div class="flex justify-end pt-3 text-sm font-medium">
 						<button
-							class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0 disabled:cursor-not-allowed"
+							class="px-3.5 py-1.5 text-sm font-medium bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full flex flex-row space-x-1 items-center {loading
+								? ' cursor-not-allowed'
+								: ''}"
 							type="submit"
 							disabled={loading}
 						>
 							{$i18n.t('Save')}
 
 							{#if loading}
-								<span class="shrink-0">
-									<Spinner className="size-3" />
-								</span>
+								<div class="ml-2 self-center">
+									<svg
+										class=" w-4 h-4"
+										viewBox="0 0 24 24"
+										fill="currentColor"
+										xmlns="http://www.w3.org/2000/svg"
+										><style>
+											.spinner_ajPY {
+												transform-origin: center;
+												animation: spinner_AtaB 0.75s infinite linear;
+											}
+											@keyframes spinner_AtaB {
+												100% {
+													transform: rotate(360deg);
+												}
+											}
+										</style><path
+											d="M12,1A11,11,0,1,0,23,12,11,11,0,0,0,12,1Zm0,19a8,8,0,1,1,8-8A8,8,0,0,1,12,20Z"
+											opacity=".25"
+										/><path
+											d="M10.14,1.16a11,11,0,0,0-9,8.92A1.59,1.59,0,0,0,2.46,12,1.52,1.52,0,0,0,4.11,10.7a8,8,0,0,1,6.66-6.61A1.42,1.42,0,0,0,12,2.69h0A1.57,1.57,0,0,0,10.14,1.16Z"
+											class="spinner_ajPY"
+										/></svg
+									>
+								</div>
 							{/if}
 						</button>
 					</div>

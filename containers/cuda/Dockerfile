@@ -3,84 +3,10 @@
 ARG NODE_VERSION
 ARG PYTHON_VERSION
 ARG UV_VERSION
-ARG RUST_VERSION
 ARG BUILD_HASH=dev-build
 ARG BUILD_CHANNEL=main
 ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 ARG AUXILIARY_EMBEDDING_MODEL=TaylorAI/bge-micro-v2
-
-# ------------------------------------------------------------------
-# WebAssembly encryption builder
-# ------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/rust:${RUST_VERSION}-dev AS wasm-builder
-ARG RUST_VERSION
-
-# This intermediate build stage is not shipped as a runtime image.
-# hadolint ignore=DL3002,DL3066
-USER root
-WORKDIR /app
-
-# Use current packages from the configured Chainguard APK repository.
-# hadolint ignore=DL3018
-RUN apk add --no-cache rustup python3
-ENV RUSTUP_HOME=/opt/rustup \
-    CARGO_HOME=/opt/cargo \
-    PATH=/opt/cargo/bin:$PATH
-
-# Configure rustup-managed toolchain proxies
-RUN mkdir -p "$CARGO_HOME/bin" && \
-    ln -s "$(command -v rustup)" "$CARGO_HOME/bin/rustc" && \
-    ln -s "$(command -v rustup)" "$CARGO_HOME/bin/cargo" && \
-    ln -s "$(command -v rustup)" "$CARGO_HOME/bin/rustdoc"
-ENV RUSTC=/opt/cargo/bin/rustc \
-    RUSTDOC=/opt/cargo/bin/rustdoc
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-
-# Install centrally managed Rust toolchain and WASM target
-RUN rustup toolchain install "${RUST_VERSION}" \
-    --profile minimal \
-    --target wasm32-unknown-unknown && \
-    rustup default "${RUST_VERSION}"
-COPY openwebui/crypto/encryption/src/ \
-    ./openwebui/crypto/encryption/src/
-
-# Verify compiler and WASM target
-RUN rustc --version && \
-    cargo --version && \
-    rustdoc --version && \
-    rustup target list --installed && \
-    rustc_version="$(rustc --version)" && \
-    rustc_version="${rustc_version#rustc }" && \
-    test "${rustc_version%% *}" = "$RUST_VERSION" && \
-    rustdoc_version="$(rustdoc --version)" && \
-    rustdoc_version="${rustdoc_version#rustdoc }" && \
-    test "${rustdoc_version%% *}" = "$RUST_VERSION" && \
-    target_libdir="$(rustc --print target-libdir --target wasm32-unknown-unknown)" && \
-    test -d "$target_libdir"
-
-# Install matching wasm-bindgen CLI
-RUN cargo install wasm-bindgen-cli \
-    --version "$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"/\1/p' Cargo.toml)" \
-    --locked \
-    --root /usr/local
-
-# Test Rust dependencies, compile WASM, and generate browser artifacts
-RUN cargo test --locked && \
-    cargo build --locked \
-    --release \
-    --target wasm32-unknown-unknown && \
-    /usr/local/bin/wasm-bindgen \
-    --target web \
-    --out-name encryption \
-    --out-dir /app/wasm \
-    /app/target/wasm32-unknown-unknown/release/encryption.wasm
-
-# Generate WASM artifact metadata and license notices
-COPY openwebui/scripts/encryption/artifact.mjs \
-    /app/openwebui/scripts/encryption/artifact.mjs
-COPY monkey-patch/wasm-artifact/regenerate.py \
-    /app/regenerate.py
-RUN python3 /app/regenerate.py
 
 # ------------------------------------------------------------------
 # Frontend
@@ -107,28 +33,6 @@ RUN npm install -g "npm@$(node -p "require('./package.json').engines.npm")"
 RUN npm --version && npm ci
 COPY openwebui/ ./
 
-# Copy centrally managed Rust manifests for artifact verification
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-
-# Remove upstream precompiled encryption artifacts
-RUN rm -rf /app/src/lib/encryption/vendor
-
-# Copy our independently compiled WASM artifacts
-COPY --from=wasm-builder /app/wasm/ \
-    /app/src/lib/encryption/vendor/
-
-# Copy regenerated artifact verification script
-COPY --from=wasm-builder /app/wasm-metadata/artifact.mjs \
-    /app/scripts/encryption/artifact.mjs
-COPY --from=wasm-builder /app/wasm-metadata/metadata.json \
-    /tmp/wasm-metadata.json
-
-# Generate and verify artifact manifest
-RUN CRYPTO_SOURCE_REVISION="${BUILD_HASH}" \
-    node scripts/encryption/artifact.mjs \
-    --write \
-    --metadata /tmp/wasm-metadata.json && \
-    npm run crypto:verify
 ENV APP_BUILD_HASH=${BUILD_HASH} \
     APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 

@@ -1,142 +1,113 @@
-<script>
-	import { toast } from 'svelte-sonner';
-	import { onMount, getContext } from 'svelte';
-	import { page } from '$app/stores';
+<script lang="ts">
+	import { getI18n } from '$lib/utils/context';
 
-	const i18n = getContext('i18n');
+	import { toast } from 'svelte-sonner';
+
+	const i18n = getI18n();
 
 	import { deleteGroupById, updateGroupById } from '$lib/apis/groups';
 
-	/** @type {import('../Groups.svelte').GroupListItem[]} */
-	export let groups = [];
-	/** @type {() => Promise<void>} */
-	export let onDeleted;
-	export let draggable = false;
-	/** @type {(event: DragEvent) => void} */
-	export let onDragStart = () => {};
-	export let onDragEnd = () => {};
-	import EditGroupModal from './EditGroupModal.svelte';
+	import Pencil from '$lib/components/icons/Pencil.svelte';
+	import User from '$lib/components/icons/User.svelte';
+	import UserCircleSolid from '$lib/components/icons/UserCircleSolid.svelte';
+	import GlobeAlt from '$lib/components/icons/GlobeAlt.svelte';
+	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import GroupModal from './EditGroupModal.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
-	export let group = {
-		id: '',
-		name: 'Admins',
-		path: 'Admins',
-		description: '',
-		permissions: {},
-		user_ids: [1, 2, 3],
-		member_count: 0
+	export let users: any[] = [];
+	type Group = {
+		id?: string;
+		name: string;
+		user_ids: number[];
+		allowed_domains?: string[];
 	};
-	export let defaultPermissions = {};
 
-	export let setGroups = () => {};
-	/** @type {(group: any) => void} */
-	export let updateGroup = () => {};
+	export let group: Group = {
+		id: undefined,
+		name: 'Admins',
+		user_ids: [1, 2, 3],
+		allowed_domains: []
+	};
+
+	export let setGroups: () => void = () => {};
 
 	let showEdit = false;
-	$: hasCustomPermissions = Object.keys(group?.permissions ?? {}).length > 0;
 
-	/** @param {any} _group */
-	const updateHandler = async (_group) => {
-		const res = await updateGroupById(localStorage.token, group.id, _group).catch((error) => {
+	const updateHandler = async (_group: any) => {
+		const res = await updateGroupById(getRequestToken(), group.id, _group).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
 
 		if (res) {
 			toast.success($i18n.t('Group updated successfully'));
-			await setGroups();
+			setGroups();
 		}
-		return !!res;
 	};
 
 	const deleteHandler = async () => {
-		const res = await deleteGroupById(localStorage.token, group.id).catch((error) => {
+		const res = await deleteGroupById(getRequestToken(), group.id).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
 
 		if (res) {
 			toast.success($i18n.t('Group deleted successfully'));
-			await onDeleted();
+			setGroups();
 		}
-		return !!res;
 	};
-
-	onMount(() => {
-		const groupId = $page.url.searchParams.get('id');
-		if (groupId && groupId === group.id) {
-			showEdit = true;
-		}
-	});
 </script>
 
-<EditGroupModal
+<GroupModal
 	bind:show={showEdit}
 	edit
+	{users}
 	{group}
-	{groups}
-	{defaultPermissions}
-	tabs={['general', 'permissions', 'users', 'preview']}
 	onSubmit={updateHandler}
 	onDelete={deleteHandler}
-	onMemberChange={updateGroup}
 />
 
 <button
-	data-focus-row={group.id}
-	class="group flex cursor-pointer text-left w-full px-1.5 py-1.5"
-	{draggable}
-	on:dragstart={onDragStart}
-	on:dragend={onDragEnd}
-	title={group.path}
+	class="flex items-center gap-3 justify-between px-1 text-xs w-full transition"
 	on:click={() => {
 		showEdit = true;
 	}}
 >
-	<div class="min-w-0 w-full">
-		<div class="flex items-center gap-3">
-			<div class="flex min-w-0 flex-1 items-center gap-3 pl-1">
-				<div class="flex min-w-0 items-center gap-2 sm:shrink-0 sm:max-w-[55%]">
-					<div
-						class="text-sm font-normal line-clamp-1 text-base-900 group-hover:underline dark:text-base-100"
-					>
-						{group.name}
-					</div>
+	<div class="flex items-center gap-1.5 w-full font-medium">
+		<div>
+			<UserCircleSolid className="size-4" />
+		</div>
+		{group.name}
+	</div>
 
-					<div
-						class="shrink-0 rounded-md bg-base-500/10 px-1.5 py-0.5 text-[0.6875rem] font-normal leading-none text-base-600 dark:text-base-300"
-					>
-						<!-- {$i18n.t('{{COUNT}} members', { COUNT: group?.member_count ?? 0 })} -->
-						{$i18n.t('{{COUNT}} direct members', { COUNT: group?.member_count ?? 0 })}
-					</div>
-				</div>
+	<div class="flex items-center gap-1.5 w-full font-medium">
+		{group.user_ids.length}
 
-				<div class="hidden min-w-0 items-center gap-1.5 text-xs text-base-500 sm:flex">
-					<div class="line-clamp-1 min-w-0">
-						{#if group?.description}
-							{group.description}
-						{:else}
-							{$i18n.t('No description')}
-						{/if}
-					</div>
+		<div>
+			<User className="size-3.5" />
+		</div>
+	</div>
 
-					<div class="shrink-0 text-base-300 dark:text-base-700">/</div>
-
-					<div class="shrink-0">
-						{#if hasCustomPermissions}
-							{$i18n.t('Custom permissions')}
-						{:else}
-							{$i18n.t('Uses defaults')}
-						{/if}
-					</div>
+	<div class="flex items-center gap-1.5 w-full font-medium">
+		<Tooltip
+			content={group.allowed_domains && group.allowed_domains.length > 0
+				? group.allowed_domains.join(', ')
+				: 'No domains configured'}
+		>
+			<div class="flex items-center gap-1.5">
+				{group.allowed_domains ? group.allowed_domains.length : 0}
+				<div>
+					<GlobeAlt className="size-3.5" />
 				</div>
 			</div>
+		</Tooltip>
+	</div>
 
-			<div
-				class="shrink-0 px-1.5 text-xs text-base-500 transition group-hover:text-base-800 dark:text-base-400 dark:group-hover:text-base-200"
-			>
-				{$i18n.t('Edit')}
-			</div>
+	<div class="w-full flex justify-end">
+		>
+		<div class=" rounded-lg p-1 hover:bg-gray-100 dark:hover:bg-gray-850 transition">
+			<Pencil className="size-3.5" />
 		</div>
 	</div>
 </button>

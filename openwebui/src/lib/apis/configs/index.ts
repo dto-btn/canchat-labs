@@ -1,22 +1,9 @@
-import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
+import { WEBUI_API_BASE_URL } from '$lib/constants';
+import { apiJson } from '$lib/apis/client';
+import type { Config } from '$lib/stores';
 import type { Banner } from '$lib/types';
-import type { Visibility } from '$lib/utils/ui-visibility';
 
-export const setInterfaceVisibility = async (
-	token: string,
-	visibility: Visibility
-): Promise<Visibility> => {
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/interface/visibility`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({ visibility })
-	});
-	if (!res.ok) throw (await res.json()).detail;
-	return (await res.json()).visibility;
-};
+type PromptSuggestionList = Config['default_prompt_suggestions'];
 
 export const importConfig = async (token: string, config: object) => {
 	let error = null;
@@ -36,7 +23,7 @@ export const importConfig = async (token: string, config: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -63,386 +50,7 @@ export const exportConfig = async (token: string) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getConnectionsConfig = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connections`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const setConnectionsConfig = async (token: string, config: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connections`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...config
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getToolServerConnections = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/tool_servers`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const setToolServerConnections = async (token: string, connections: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/tool_servers`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...connections
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getMachineConnections = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/machines`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const setMachineConnections = async (token: string, connections: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/machines`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...connections
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-/**
- * Verify a machine connection via the backend proxy.
- * Used for system/admin connections to avoid CORS issues and API key exposure.
- */
-export const verifyMachineConnection = async (token: string, connection: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/machines/verify`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...connection
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const verifyToolServerConnection = async (token: string, connection: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/tool_servers/verify`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...connection
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-type RegisterOAuthClientForm = {
-	url: string;
-	client_id: string;
-	client_name?: string;
-	client_secret?: string;
-	oauth_server_url?: string;
-	oauth_scope?: string;
-};
-
-export const registerOAuthClient = async (
-	token: string,
-	formData: RegisterOAuthClientForm,
-	type: null | string = null
-) => {
-	let error = null;
-
-	const searchParams = type ? `?type=${type}` : '';
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/oauth/clients/register${searchParams}`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...formData
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getOAuthClientAuthorizationUrl = (clientId: string, type: null | string = null) => {
-	const oauthClientId = type ? `${type}:${clientId}` : clientId;
-	return `${WEBUI_BASE_URL}/oauth/clients/${oauthClientId}/authorize`;
-};
-
-export const initiateOAuthRedirect = (tool: {
-	id: string;
-	serverId: string;
-	authType?: string | null;
-}) => {
-	sessionStorage.setItem('pendingOAuthToolId', tool.id);
-	sessionStorage.setItem('oauthRedirectInProgressToolId', tool.id);
-	const authUrl = getOAuthClientAuthorizationUrl(tool.serverId, tool.authType ?? 'mcp');
-	window.open(authUrl, '_self', 'noopener');
-};
-
-export const getCodeExecutionConfig = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/code_execution`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const setCodeExecutionConfig = async (token: string, config: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/code_execution`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...config
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getModelsDefaults = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/models/defaults`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -469,7 +77,7 @@ export const getModelsConfig = async (token: string) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -499,7 +107,7 @@ export const setModelsConfig = async (token: string, config: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -511,61 +119,10 @@ export const setModelsConfig = async (token: string, config: object) => {
 	return res;
 };
 
-export const getSubagentsConfig = async (token: string) => {
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/subagents`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	});
-	if (!res.ok) throw await res.json();
-	return res.json();
-};
-
-export const setSubagentsConfig = async (token: string, config: object) => {
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/subagents`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify(config)
-	});
-	if (!res.ok) throw await res.json();
-	return res.json();
-};
-
-export const getRouterModelsConfig = async (token: string) => {
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/router_models`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	});
-	if (!res.ok) throw await res.json();
-	return res.json();
-};
-
-export const setRouterModelsConfig = async (token: string, config: object) => {
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/router_models`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify(config)
-	});
-	if (!res.ok) throw await res.json();
-	return res.json();
-};
-
 export const setDefaultPromptSuggestions = async (
 	token: string,
-	promptSuggestions: any[] | null,
-	promptSuggestionsI18n: Record<string, any> = {}
-) => {
+	promptSuggestions: PromptSuggestionList
+): Promise<PromptSuggestionList | null> => {
 	let error = null;
 
 	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/suggestions`, {
@@ -575,8 +132,7 @@ export const setDefaultPromptSuggestions = async (
 			Authorization: `Bearer ${token}`
 		},
 		body: JSON.stringify({
-			suggestions: promptSuggestions,
-			i18n: promptSuggestionsI18n
+			suggestions: promptSuggestions
 		})
 	})
 		.then(async (res) => {
@@ -584,7 +140,7 @@ export const setDefaultPromptSuggestions = async (
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -596,31 +152,13 @@ export const setDefaultPromptSuggestions = async (
 	return res;
 };
 
-export const getBanners = async (token: string): Promise<Banner[]> => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/banners`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
+export const getBanners = async (token: string = ''): Promise<Banner[]> => {
+	return (
+		(await apiJson<Banner[]>(`${WEBUI_API_BASE_URL}/configs/banners`, {
+			method: 'GET',
+			token
+		})) ?? []
+	);
 };
 
 export const setBanners = async (token: string, banners: Banner[]) => {
@@ -641,7 +179,215 @@ export const setBanners = async (token: string, banners: Banner[]) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+// Chat Lifetime Configuration
+export interface ChatLifetimeConfig {
+	enabled: boolean;
+	days: number;
+	preserve_pinned: boolean;
+	preserve_archived: boolean;
+}
+
+export const getChatLifetimeConfig = async (token: string): Promise<ChatLifetimeConfig> => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/chat-lifetime`, {
+		method: 'GET',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.log(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export const updateChatLifetimeConfig = async (
+	token: string,
+	config: ChatLifetimeConfig
+): Promise<ChatLifetimeConfig> => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/chat-lifetime`, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		},
+		body: JSON.stringify(config)
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.log(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+// Cleanup Operations
+export const triggerChatCleanup = async (
+	token: string,
+	options?: {
+		max_age_days?: number;
+		preserve_pinned?: boolean;
+		preserve_archived?: boolean;
+	}
+) => {
+	let error = null;
+
+	const queryParams = new URLSearchParams();
+	if (options?.max_age_days !== undefined) {
+		queryParams.append('max_age_days', options.max_age_days.toString());
+	}
+	if (options?.preserve_pinned !== undefined) {
+		queryParams.append('preserve_pinned', options.preserve_pinned.toString());
+	}
+	if (options?.preserve_archived !== undefined) {
+		queryParams.append('preserve_archived', options.preserve_archived.toString());
+	}
+
+	const url = `${WEBUI_API_BASE_URL}/retrieval/maintenance/cleanup/expired-chats${
+		queryParams.toString() ? `?${queryParams.toString()}` : ''
+	}`;
+
+	const res = await fetch(url, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.log(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export const triggerComprehensiveCleanup = async (
+	token: string,
+	options?: {
+		max_age_days?: number;
+		include_chat_cleanup?: boolean;
+		preserve_pinned?: boolean;
+		preserve_archived?: boolean;
+	}
+) => {
+	let error = null;
+
+	const queryParams = new URLSearchParams();
+	if (options?.max_age_days !== undefined) {
+		queryParams.append('max_age_days', options.max_age_days.toString());
+	}
+	if (options?.include_chat_cleanup !== undefined) {
+		queryParams.append('include_chat_cleanup', options.include_chat_cleanup.toString());
+	}
+	if (options?.preserve_pinned !== undefined) {
+		queryParams.append('preserve_pinned', options.preserve_pinned.toString());
+	}
+	if (options?.preserve_archived !== undefined) {
+		queryParams.append('preserve_archived', options.preserve_archived.toString());
+	}
+
+	const url = `${WEBUI_API_BASE_URL}/retrieval/maintenance/cleanup/comprehensive${
+		queryParams.toString() ? `?${queryParams.toString()}` : ''
+	}`;
+
+	const res = await fetch(url, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.log(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export interface ChatLifetimeScheduleInfo {
+	enabled: boolean;
+	status: string;
+	next_run: string | null;
+	lifetime_days: number;
+	schedule?: string;
+	schedule_cron?: string;
+	schedule_timezone?: string;
+	reason?: string;
+	error?: string;
+}
+
+export const getChatLifetimeSchedule = async (token: string): Promise<ChatLifetimeScheduleInfo> => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/chat-lifetime/schedule`, {
+		method: 'GET',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.log(err);
 			error = err.detail;
 			return null;
 		});

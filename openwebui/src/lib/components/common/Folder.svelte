@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { getContext, createEventDispatcher, onMount, onDestroy } from 'svelte';
+	import { getI18n } from '$lib/utils/context';
 
-	const i18n = getContext('i18n');
+	import { createEventDispatcher, onMount, onDestroy } from 'svelte';
+
+	const i18n = getI18n();
 	const dispatch = createEventDispatcher();
 
 	import ChevronDown from '../icons/ChevronDown.svelte';
@@ -16,33 +18,28 @@
 	export let name = '';
 	export let collapsible = true;
 
-	export let className = '';
-	export let buttonClassName = 'text-base-600 dark:text-base-400';
-
-	export let chevron = true;
 	export let onAddLabel: string = '';
 	export let onAdd: null | Function = null;
 
 	export let dragAndDrop = true;
 
-	let folderElement;
-	let loaded = false;
+	export let className = '';
+
+	let folderElement: any;
 
 	let draggedOver = false;
 
-	const onDragOver = (e) => {
+	const onDragOver = (e: any) => {
 		e.preventDefault();
 		e.stopPropagation();
 		draggedOver = true;
 	};
 
-	const onDrop = (e) => {
+	const onDrop = (e: any) => {
 		e.preventDefault();
 		e.stopPropagation();
 
 		if (folderElement.contains(e.target)) {
-			console.log('Dropped on the Button');
-
 			if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
 				// Iterate over all items in the DataTransferItemList use functional programming
 				for (const item of Array.from(e.dataTransfer.items)) {
@@ -50,17 +47,14 @@
 					if (item.kind === 'file') {
 						const file = item.getAsFile();
 						if (file && file.type === 'application/json') {
-							console.log('Dropped file is a JSON file!');
-
 							// Read the JSON file with FileReader
 							const reader = new FileReader();
 							reader.onload = async function (event) {
 								try {
 									const fileContent = JSON.parse(event.target.result);
-									console.log('Parsed JSON Content: ', fileContent);
 									open = true;
 									dispatch('import', fileContent);
-								} catch (error) {
+								} catch (error: any) {
 									console.error('Error parsing JSON file:', error);
 								}
 							};
@@ -72,26 +66,11 @@
 						}
 					} else {
 						open = true;
-						try {
-							const dataTransfer = e.dataTransfer.getData('text/plain');
-							if (dataTransfer) {
-								const data = JSON.parse(dataTransfer);
-								console.log(data);
-								dispatch('drop', data);
-							} else {
-								console.log('Dropped text data is empty or not text/plain.');
-							}
-						} catch (error) {
-							console.log(
-								'Dropped data is not valid JSON text or is empty. Ignoring drop event for this type of data.'
-							);
-						} finally {
-							draggedOver = false;
-						}
 
-						// Only process the first non-file item; all share the same
-						// text/plain payload, so continuing would duplicate the drop.
-						break;
+						const dataTransfer = e.dataTransfer.getData('text/plain');
+						const data = JSON.parse(dataTransfer);
+
+						dispatch('drop', data);
 					}
 				}
 			}
@@ -100,7 +79,7 @@
 		}
 	};
 
-	const onDragLeave = (e) => {
+	const onDragLeave = (e: any) => {
 		e.preventDefault();
 		e.stopPropagation();
 
@@ -108,13 +87,6 @@
 	};
 
 	onMount(() => {
-		const state = localStorage.getItem(`${id}-folder-state`);
-		if (state !== null) {
-			open = state === 'true';
-		}
-
-		loaded = true;
-
 		if (!dragAndDrop) {
 			return;
 		}
@@ -124,7 +96,7 @@
 	});
 
 	onDestroy(() => {
-		if (!dragAndDrop) {
+		if (!dragAndDrop || !folderElement) {
 			return;
 		}
 		folderElement.removeEventListener('dragover', onDragOver);
@@ -134,78 +106,82 @@
 </script>
 
 <div bind:this={folderElement} class="relative {className}">
-	{#if loaded}
-		{#if draggedOver}
+	{#if draggedOver}
+		<div
+			class="absolute top-0 left-0 w-full h-full rounded-sm bg-gray-100/50 dark:bg-gray-700/20 bg-opacity-50 dark:bg-opacity-10 z-50 pointer-events-none touch-none"
+		></div>
+	{/if}
+
+	{#if collapsible}
+		<Collapsible
+			bind:open
+			customTrigger
+			let:toggle
+			className="w-full "
+			buttonClassName="w-full"
+			on:change={(e) => {
+				dispatch('change', e.detail);
+			}}
+		>
+			<!-- svelte-ignore a11y-no-static-element-interactions -->
 			<div
-				class="pointer-events-none absolute inset-0 z-50 touch-none bg-base-1000/[0.02] ring-1 ring-inset ring-base-1000/10 dark:bg-base-0/[0.02] dark:ring-base-0/10"
-			></div>
-		{/if}
-
-		{#if collapsible}
-			<Collapsible
-				bind:open
-				className="w-full "
-				buttonClassName="w-full"
-				onChange={(state) => {
-					dispatch('change', state);
-					localStorage.setItem(`${id}-folder-state`, `${state}`);
-				}}
+				class="w-full group rounded-md relative flex items-center justify-between hover:bg-gray-100 dark:hover:bg-gray-900 text-gray-700 dark:text-gray-400 transition"
 			>
-				<!-- svelte-ignore a11y-no-static-element-interactions -->
-				<div
-					id="sidebar-folder-button"
-					class=" w-full group rounded-xl relative flex items-center justify-between hover:bg-base-100 dark:hover:bg-base-900 transition {buttonClassName}"
+				<button
+					type="button"
+					aria-expanded={open}
+					on:click={toggle}
+					class="w-full py-1.5 pl-2 flex items-center gap-1.5 text-xs font-medium"
 				>
-					<h3 class="w-full">
-						<button
-							id={id ? `${id}-button` : undefined}
-							class="w-full py-1.5 pl-2 flex items-center gap-1.5 text-xs font-normal"
-						>
-							{#if chevron}
-								<div class=" p-[0.0625rem]">
-									{#if open}
-										<ChevronDown className=" size-3" strokeWidth="2" />
-									{:else}
-										<ChevronRight className=" size-3" strokeWidth="2" />
-									{/if}
-								</div>
-							{/if}
+					<div class="text-gray-700 dark:text-gray-400">
+						{#if open}
+							<ChevronDown className=" size-3" strokeWidth="2.5" />
+						{:else}
+							<ChevronRight className=" size-3" strokeWidth="2.5" />
+						{/if}
+					</div>
 
-							<div class="translate-y-[0.5px] {chevron ? '' : 'pl-0.5'}">
-								{name}
-							</div>
-						</button>
-					</h3>
+					<div
+						class="flex w-full text-gray-900 dark:text-white bg-transparent group-hover:bg-gray-100 dark:group-hover:bg-transparent rounded transition"
+					>
+						{name}
+					</div>
+				</button>
 
-					{#if onAdd}
-						<button
-							class="absolute z-10 right-2 hover-reveal self-center flex items-center dark:text-base-300"
-							on:pointerup={(e) => {
-								e.stopPropagation();
-							}}
-							on:click={(e) => {
-								e.stopPropagation();
-								onAdd();
-							}}
-						>
-							<Tooltip content={onAddLabel}>
-								<button
-									class="p-0.5 dark:hover:bg-base-850 rounded-lg touch-auto"
-									on:click={(e) => {}}
-								>
-									<Plus className=" size-3" strokeWidth="2.5" />
-								</button>
-							</Tooltip>
-						</button>
-					{/if}
-				</div>
+				{#if onAdd}
+					<div
+						class="absolute z-10 right-2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto self-center flex items-center text-gray-700 dark:text-gray-300"
+					>
+						<Tooltip content={onAddLabel}>
+							<button
+								class="absolute z-10 right-2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto self-center flex items-center text-gray-700 dark:text-gray-300"
+								on:pointerup={(e) => {
+									e.stopPropagation();
+								}}
+								on:click={(e) => {
+									e.stopPropagation();
+									onAdd();
+									open = true;
+								}}
+								on:keydown={(e) => {
+									if (e.key === 'Enter' || e.key === ' ') {
+										e.stopPropagation();
+									}
+								}}
+								aria-label={onAddLabel}
+							>
+								<Plus className=" size-3 text-gray-900 dark:text-gray-100" strokeWidth="2.5" />
+							</button>
+						</Tooltip>
+					</div>
+				{/if}
+			</div>
 
-				<div slot="content" class="w-full">
-					<slot></slot>
-				</div>
-			</Collapsible>
-		{:else}
-			<slot></slot>
-		{/if}
+			<div slot="content" class="w-full">
+				<slot></slot>
+			</div>
+		</Collapsible>
+	{:else}
+		<slot></slot>
 	{/if}
 </div>

@@ -1,22 +1,20 @@
 <script lang="ts">
-	import UserSettingRow from '../UserSettingRow.svelte';
-	import { getContext } from 'svelte';
-	import { toast } from 'svelte-sonner';
-	import { getLogoutRedirectUrl, updateUserPassword, userSignOut } from '$lib/apis/auths';
-	import SensitiveInput from '$lib/components/common/SensitiveInput.svelte';
+	import { getI18n } from '$lib/utils/context';
 
-	const i18n = getContext('i18n');
+	import { toast } from 'svelte-sonner';
+	import { updateUserPassword } from '$lib/apis/auths';
+	import { getRequestToken } from '$lib/services/auth';
+
+	const i18n = getI18n();
 
 	let show = false;
 	let currentPassword = '';
 	let newPassword = '';
 	let newPasswordConfirm = '';
-	const actionButtonClass =
-		'text-xs text-base-500 transition-colors hover:text-base-900 dark:text-base-500 dark:hover:text-base-0';
 
 	const updatePasswordHandler = async () => {
 		if (newPassword === newPasswordConfirm) {
-			const res = await updateUserPassword(localStorage.token, currentPassword, newPassword).catch(
+			const res = await updateUserPassword(getRequestToken(), currentPassword, newPassword).catch(
 				(error) => {
 					toast.error(`${error}`);
 					return null;
@@ -24,16 +22,7 @@
 			);
 
 			if (res) {
-				// This session is no longer trusted once the password it was issued under changes
-				toast.success($i18n.t('Password updated. Please sign in again.'));
-
-				const signOutRes = await userSignOut().catch((error) => {
-					console.error(error);
-					return null;
-				});
-
-				localStorage.removeItem('token');
-				location.href = getLogoutRedirectUrl(signOutRes?.redirect_url);
+				toast.success($i18n.t('Successfully updated.'));
 			}
 
 			currentPassword = '';
@@ -41,7 +30,7 @@
 			newPasswordConfirm = '';
 		} else {
 			toast.error(
-				$i18n.t("The passwords you entered don't quite match. Please double-check and try again.")
+				`The passwords you entered don't quite match. Please double-check and try again.`
 			);
 			newPassword = '';
 			newPasswordConfirm = '';
@@ -55,33 +44,25 @@
 		updatePasswordHandler();
 	}}
 >
-	<UserSettingRow let:labelId>
-		<span slot="label">
-			{$i18n.t('settings.personal.account.changePassword.label')}
-		</span>
+	<div class="flex justify-between items-center text-sm">
+		<div class="  font-medium">{$i18n.t('Change Password')}</div>
 		<button
-			id={`${labelId}-control`}
-			class={actionButtonClass}
+			class=" text-xs font-medium text-gray-500"
 			type="button"
 			on:click={() => {
 				show = !show;
 			}}>{show ? $i18n.t('Hide') : $i18n.t('Show')}</button
 		>
-	</UserSettingRow>
-	<p class="mt-0.5 text-[0.6875rem] text-base-400 dark:text-base-600">
-		{$i18n.t('settings.personal.account.changePassword.description')}
-	</p>
+	</div>
 
 	{#if show}
-		<div class="py-2.5 space-y-2.5">
+		<div class=" py-2.5 space-y-1.5">
 			<div class="flex flex-col w-full">
-				<div class="mb-1 text-xs text-base-600 dark:text-base-400">
-					{$i18n.t('settings.personal.account.currentPassword.label')}
-				</div>
+				<div class=" mb-1 text-xs text-gray-500">{$i18n.t('Current Password')}</div>
 
 				<div class="flex-1">
-					<SensitiveInput
-						variant="settings"
+					<input
+						class="w-full bg-transparent dark:text-gray-300 outline-none placeholder:opacity-30"
 						type="password"
 						bind:value={currentPassword}
 						placeholder={$i18n.t('Enter your current password')}
@@ -92,13 +73,11 @@
 			</div>
 
 			<div class="flex flex-col w-full">
-				<div class="mb-1 text-xs text-base-600 dark:text-base-400">
-					{$i18n.t('settings.personal.account.newPassword.label')}
-				</div>
+				<div class=" mb-1 text-xs text-gray-500">{$i18n.t('New Password')}</div>
 
 				<div class="flex-1">
-					<SensitiveInput
-						variant="settings"
+					<input
+						class="w-full bg-transparent text-sm dark:text-gray-300 outline-none placeholder:opacity-30"
 						type="password"
 						bind:value={newPassword}
 						placeholder={$i18n.t('Enter your new password')}
@@ -109,13 +88,11 @@
 			</div>
 
 			<div class="flex flex-col w-full">
-				<div class="mb-1 text-xs text-base-600 dark:text-base-400">
-					{$i18n.t('settings.personal.account.confirmPassword.label')}
-				</div>
+				<div class=" mb-1 text-xs text-gray-500">{$i18n.t('Confirm Password')}</div>
 
 				<div class="flex-1">
-					<SensitiveInput
-						variant="settings"
+					<input
+						class="w-full bg-transparent text-sm dark:text-gray-300 outline-none placeholder:opacity-30"
 						type="password"
 						bind:value={newPasswordConfirm}
 						placeholder={$i18n.t('Confirm your new password')}
@@ -126,9 +103,11 @@
 			</div>
 		</div>
 
-		<div class="flex justify-end">
-			<button class={actionButtonClass}>
-				{$i18n.t('settings.personal.account.updatePassword.label')}
+		<div class="mt-3 flex justify-end">
+			<button
+				class="px-3.5 py-1.5 text-sm font-medium bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full"
+			>
+				{$i18n.t('Update password')}
 			</button>
 		</div>
 	{/if}

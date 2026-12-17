@@ -1,70 +1,46 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	import { getI18n } from '$lib/utils/context';
+
+	const i18n = getI18n();
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import AccessControl from './AccessControl.svelte';
-	import XMark from '$lib/components/icons/XMark.svelte';
-
-	type AccessGrant = {
-		id?: string;
-		principal_type: 'user' | 'group' | 'anyone';
-		principal_id: string;
-		permission: 'read' | 'write';
-	};
 
 	export let show = false;
-	export let disabled = false;
-	export let accessGrants: AccessGrant[] = [];
-	export let accessControl: any = undefined;
+	export let accessControl: any = null;
 	export let accessRoles = ['read'];
-	export let labels: Partial<Record<'title' | 'public' | 'private' | 'read' | 'empty', string>> =
-		{};
 
-	export let share = true;
-	export let sharePublic = true;
-	export let shareOpen = false;
-	export let shareUsers = true;
-	export let allowGroups = true;
-
-	export let onChange: (grants: AccessGrant[]) => void | Promise<void> = () => {};
+	export let onChange: () => void = () => {};
 </script>
 
-<Modal
-	ariaLabel={labels.title ?? $i18n.t('Access Control')}
-	size="sm"
-	bind:show
-	className="rounded-2xl bg-base-0 dark:bg-base-900"
->
+<Modal size="sm" bind:show>
 	<div>
-		<div class="flex justify-between dark:text-base-100 px-4 pt-3 pb-2">
-			<div class="text-sm font-medium self-center">
-				{labels.title ?? $i18n.t('Access Control')}
+		<div class=" flex justify-between dark:text-gray-100 px-5 pt-3 pb-1">
+			<div class=" text-lg font-medium self-center font-primary">
+				{$i18n.t('Access Control')}
 			</div>
 			<button
 				aria-label={$i18n.t('Close')}
-				class="self-center rounded-lg py-1 text-base-500 transition hover:text-base-700 dark:text-base-400 dark:hover:text-base-200 px-0"
+				class="self-center"
 				on:click={() => {
 					show = false;
 				}}
 			>
-				<XMark className={'size-4'} />
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					viewBox="0 0 20 20"
+					fill="currentColor"
+					class="w-5 h-5"
+				>
+					<path
+						d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"
+					/>
+				</svg>
 			</button>
 		</div>
 
-		<div class="w-full px-4 pb-3 dark:text-base-0" inert={disabled} aria-busy={disabled}>
-			<AccessControl
-				bind:accessGrants
-				bind:accessControl
-				{onChange}
-				{accessRoles}
-				{labels}
-				{share}
-				{sharePublic}
-				{shareOpen}
-				{shareUsers}
-				{allowGroups}
-			/>
+		<div class="w-full px-5 pb-4 dark:text-white">
+			<AccessControl bind:accessControl {onChange} {accessRoles} />
 		</div>
 	</div>
 </Modal>

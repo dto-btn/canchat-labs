@@ -3,6 +3,8 @@ pnpm-lock.yaml
 package-lock.json
 yarn.lock
 
+kubernetes/
+
 # Copy of .gitignore
 .DS_Store
 node_modules
@@ -305,13 +307,6 @@ dist
 .yarn/install-state.gz
 .pnp.*
 
-# cypress artifacts
-cypress/videos
-cypress/screenshots
-
 
 
 /static/*
-# Generated and checksum-verified crypto distribution
-src/lib/encryption/vendor/
-crypto/encryption/target/

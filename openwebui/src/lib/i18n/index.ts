@@ -3,45 +3,6 @@ import resourcesToBackend from 'i18next-resources-to-backend';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import type { i18n as i18nType } from 'i18next';
 import { writable } from 'svelte/store';
-import dayjs, { loadDayjsLocale } from '$lib/dayjs';
-import type { I18nOverrides } from '$lib/utils/translationDictionary';
-
-import { assembleSettingsTranslations } from './settings-translations';
-import languages from './locales/languages.json';
-
-let overrides: I18nOverrides = {};
-let dayjsLocale: Promise<void> = Promise.resolve();
-// Resolve language switches only once dates can be localized too.
-const withDayjsLocale = async <T>(value: T) => {
-	await dayjsLocale;
-	return value;
-};
-
-export const loadBundledResource = async (language: string): Promise<Record<string, string>> =>
-	(await import(`./locales/${language}/translation.json`)).default;
-
-const loadResource = async (language: string) =>
-	assembleSettingsTranslations(
-		await loadBundledResource(language),
-		await loadBundledResource('en-US'),
-		overrides[language],
-		overrides['en-US']
-	);
-
-export const updateI18n = async (value: I18nOverrides = {}) => {
-	overrides = value;
-	const resources = await Promise.all(
-		Object.keys(i18next.store?.data ?? {}).map(async (language) => ({
-			language,
-			resource: await loadResource(language)
-		}))
-	);
-	for (const { language, resource } of resources) {
-		i18next.removeResourceBundle(language, 'translation');
-		i18next.addResourceBundle(language, 'translation', resource);
-	}
-	i18n.set(i18next);
-};
 
 const createI18nStore = (i18n: i18nType) => {
 	const i18nWritable = writable(i18n);
@@ -53,17 +14,9 @@ const createI18nStore = (i18n: i18nType) => {
 		i18nWritable.set(i18n);
 	});
 	i18n.on('added', () => i18nWritable.set(i18n));
-	i18n.on('languageChanged', (lang) => {
-		// The locale file loads on demand; update the store again once dates can be localized.
-		dayjsLocale = loadDayjsLocale(lang).then((locale) => {
-			if (i18n.language !== lang) return;
-			dayjs.locale(locale);
-			i18nWritable.set(i18n);
-		});
+	i18n.on('languageChanged', (locale) => {
 		i18nWritable.set(i18n);
-		if (typeof document !== 'undefined') {
-			document.documentElement.setAttribute('lang', lang);
-		}
+		localStorage.locale = locale;
 	});
 	return i18nWritable;
 };
@@ -73,8 +26,7 @@ const createIsLoadingStore = (i18n: i18nType) => {
 
 	// if loaded resources are empty || {}, set loading to true
 	i18n.on('loaded', (resources) => {
-		// console.log('loaded:', resources);
-		isLoading.set(Object.keys(resources).length === 0);
+		Object.keys(resources).length !== 0 && isLoading.set(false);
 	});
 
 	// if resources failed loading, set loading to true
@@ -85,67 +37,43 @@ const createIsLoadingStore = (i18n: i18nType) => {
 	return isLoading;
 };
 
-const languageCodes = languages.map(({ code }) => code);
+export const initI18n = (defaultLocale: string | undefined) => {
+	const detectionOrder = defaultLocale
+		? ['querystring', 'localStorage']
+		: ['querystring', 'localStorage', 'navigator'];
+	const fallbackDefaultLocale = defaultLocale ? [defaultLocale] : ['en-GB'];
 
-const toBundleCode = (code: string) => {
-	const ownBundle = languageCodes.find((bundle) => bundle.toLowerCase() === code.toLowerCase());
-	if (ownBundle) return ownBundle;
-	const baseLanguage = code.split('-')[0].toLowerCase();
-	const primaryBundle = `${baseLanguage}-${baseLanguage.toUpperCase()}`;
-	if (languageCodes.includes(primaryBundle)) return primaryBundle;
-	// the first sibling of a regional code can be another script (zh-HK would get zh-CN)
-	if (code.includes('-')) return code;
-	return languageCodes.find((bundle) => bundle.startsWith(`${baseLanguage}-`)) ?? code;
-};
-
-export const initI18n = (defaultLocale?: string, value: I18nOverrides = {}) => {
-	overrides = value;
-	const detector = new LanguageDetector();
-	detector.addDetector({ name: 'defaultLocale', lookup: () => defaultLocale });
+	const loadResource = (language: string, namespace: string) =>
+		import(`./locales/${language}/${namespace}.json`);
 
 	return i18next
 		.use(resourcesToBackend(loadResource))
-		.use(detector)
+		.use(LanguageDetector)
 		.init({
 			debug: false,
 			detection: {
-				order: ['querystring', 'localStorage', 'defaultLocale', 'navigator'],
+				order: detectionOrder,
 				caches: ['localStorage'],
 				lookupQuerystring: 'lang',
-				lookupLocalStorage: 'locale',
-				convertDetectedLanguage: toBundleCode
+				lookupLocalStorage: 'locale'
 			},
 			fallbackLng: {
-				fr: ['fr-FR'],
-				default: ['en-US']
+				default: fallbackDefaultLocale
 			},
 			ns: 'translation',
-			keySeparator: false,
-			nsSeparator: false,
 			returnEmptyString: false,
 			interpolation: {
 				escapeValue: false // not needed for svelte as it escapes by default
 			}
-		})
-		.then(withDayjsLocale);
+		});
 };
 
 const i18n = createI18nStore(i18next);
 const isLoadingStore = createIsLoadingStore(i18next);
 
-export const getLanguages = async () => languages;
-// Serialize switches so a slower download cannot overwrite a newer selection.
-let languageChange = Promise.resolve();
-export const changeLanguage = (lang: string) => {
-	const change = languageChange
-		.then(() => i18next.changeLanguage(toBundleCode(lang)))
-		.then(withDayjsLocale);
-	languageChange = change.then(
-		() => {},
-		() => {}
-	);
-	return change;
+export const getLanguages = async () => {
+	const languages = (await import(`./locales/languages.json`)).default;
+	return languages;
 };
-
 export default i18n;
 export const isLoading = isLoadingStore;

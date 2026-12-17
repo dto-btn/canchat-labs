@@ -1,31 +1,27 @@
-<script>
-	import { getContext } from 'svelte';
-	const i18n = getContext('i18n');
+<script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
+	const i18n = getI18n();
 
 	import ManageOllama from './ManageOllama.svelte';
-	import SettingsSelect from '$lib/components/common/SettingsSelect.svelte';
 
-	export let ollamaConfig = null;
+	export let ollamaConfig: any = null;
 
 	let selectedUrlIdx = 0;
 </script>
 
 {#if ollamaConfig}
-	<div class=" mb-2 text-sm font-normal">{$i18n.t('Ollama')}</div>
-
-	<div class="flex-1 mb-2.5">
-		<SettingsSelect
+	<div class="flex-1 mb-2.5 pr-1.5 rounded-lg bg-gray-50 dark:text-gray-300 dark:bg-gray-850">
+		<select
+			class="w-full py-2 px-4 text-sm outline-none bg-transparent"
 			bind:value={selectedUrlIdx}
-			className="w-full"
 			placeholder={$i18n.t('Select an Ollama instance')}
 		>
 			{#each ollamaConfig.OLLAMA_BASE_URLS as url, idx}
 				<option value={idx}>{url}</option>
 			{/each}
-		</SettingsSelect>
+		</select>
 	</div>
 
-	<div>
-		<ManageOllama urlIdx={selectedUrlIdx} />
-	</div>
+	<ManageOllama urlIdx={selectedUrlIdx} />
 {/if}

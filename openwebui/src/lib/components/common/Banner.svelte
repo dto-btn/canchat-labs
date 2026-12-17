@@ -1,14 +1,15 @@
 <script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
 	import type { Banner } from '$lib/types';
-	import { resolveLocalizedString } from '$lib/utils/localizedContent';
-	import { onMount, createEventDispatcher, getContext } from 'svelte';
+	import { onMount, createEventDispatcher } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import DOMPurify from 'dompurify';
 	import { marked } from 'marked';
-	import { WEBUI_BASE_URL } from '$lib/constants';
+
+	const i18n = getI18n();
 
 	const dispatch = createEventDispatcher();
-	const i18n = getContext('i18n');
 
 	export let banner: Banner = {
 		id: '',
@@ -17,9 +18,9 @@
 		content: '',
 		url: '',
 		dismissible: true,
-		timestamp: Math.floor(Date.now() / 1000)
+		timestamp: Math.floor(Date.now() / 1000),
+		lang: ''
 	};
-	export let className = 'mx-2 px-2 rounded-lg';
 
 	export let dismissed = false;
 
@@ -32,58 +33,59 @@
 		error: 'bg-red-500/20 text-red-700 dark:text-red-200'
 	};
 
-	const dismiss = (id) => {
+	const bannerTypesText = (type: string) => {
+		switch (type) {
+			case 'info':
+				return $i18n.t('Info');
+			case 'success':
+				return $i18n.t('Success');
+			case 'warning':
+				return $i18n.t('Warning');
+			case 'error':
+				return $i18n.t('Error');
+			default:
+				return type;
+		}
+	};
+
+	const dismiss = (id: string) => {
 		dismissed = true;
 		dispatch('dismiss', id);
 	};
 
 	onMount(() => {
 		mounted = true;
-
-		console.log('Banner mounted:', banner);
 	});
 </script>
 
 {#if !dismissed}
 	{#if mounted}
 		<div
-			class="{className} no-drag-region top-0 left-0 right-0 py-1 flex justify-center items-center relative border border-transparent text-base-800 dark:text-gary-100 bg-transparent backdrop-blur-xl z-30"
+			class=" top-0 left-0 right-0 p-2 mx-4 px-3 flex justify-center items-center relative rounded-xl border border-gray-50 dark:border-gray-850 text-gray-800 dark:text-gary-100 bg-white dark:bg-gray-900 backdrop-blur-xl z-30"
 			transition:fade={{ delay: 100, duration: 300 }}
 		>
 			<div class=" flex flex-col md:flex-row md:items-center flex-1 text-sm w-fit gap-1.5">
 				<div class="flex justify-between self-start">
 					<div
-						class=" text-xs font-normal {classNames[banner.type] ??
-							classNames['info']}  w-fit px-2 rounded-sm uppercase line-clamp-1 mr-0.5"
+						class=" text-xs font-bold {classNames[banner.type] ??
+							classNames['info']}  w-fit px-2 rounded uppercase line-clamp-1 mr-0.5"
 					>
-						{#if banner.type.toLowerCase() === 'info'}
-							{$i18n.t('Info')}
-						{:else if banner.type.toLowerCase() === 'warning'}
-							{$i18n.t('Warning')}
-						{:else if banner.type.toLowerCase() === 'error'}
-							{$i18n.t('Error')}
-						{:else if banner.type.toLowerCase() === 'success'}
-							{$i18n.t('Success')}
-						{:else}
-							{banner.type}
-						{/if}
+						{bannerTypesText(banner.type)}
 					</div>
 
 					{#if banner.url}
 						<div class="flex md:hidden group w-fit md:items-center">
 							<a
-								class="text-base-700 dark:text-base-0 text-xs font-normal underline"
-								href="{WEBUI_BASE_URL}/assets/files/whitepaper.pdf"
-								target="_blank"
+								class="text-gray-700 dark:text-white text-xs font-semibold underline"
+								href="/assets/files/whitepaper.pdf"
+								target="_blank">Learn More</a
 							>
-								{$i18n.t('Learn More')}
-							</a>
 
 							<div
-								class=" ml-1 text-base-400 group-hover:text-base-600 dark:group-hover:text-base-0"
+								class=" ml-1 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-white"
 							>
+								<!--  -->
 								<svg
-									aria-hidden="true"
 									xmlns="http://www.w3.org/2000/svg"
 									viewBox="0 0 16 16"
 									fill="currentColor"
@@ -99,33 +101,23 @@
 						</div>
 					{/if}
 				</div>
-				<div class="flex-1 text-xs text-base-700 dark:text-base-0 max-h-60 overflow-y-auto">
-					{@html DOMPurify.sanitize(
-						marked.parse(
-							resolveLocalizedString(
-								banner?.content,
-								banner?.i18n,
-								$i18n.language,
-								'content'
-							).replace(/\n/g, '<br>')
-						)
-					)}
+
+				<div class="flex-1 text-xs text-gray-700 dark:text-white banner-content">
+					{@html marked.parse(DOMPurify.sanitize(banner.content))}
 				</div>
 			</div>
 
 			{#if banner.url}
 				<div class="hidden md:flex group w-fit md:items-center">
 					<a
-						class="text-base-700 dark:text-base-0 text-xs font-normal underline"
+						class="text-gray-700 dark:text-white text-xs font-semibold underline"
 						href="/"
-						target="_blank"
+						target="_blank">Learn More</a
 					>
-						{$i18n.t('Learn More')}
-					</a>
 
-					<div class=" ml-1 text-base-400 group-hover:text-base-600 dark:group-hover:text-base-0">
+					<div class=" ml-1 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-white">
+						<!--  -->
 						<svg
-							aria-hidden="true"
 							xmlns="http://www.w3.org/2000/svg"
 							viewBox="0 0 16 16"
 							fill="currentColor"
@@ -141,15 +133,81 @@
 				</div>
 			{/if}
 			<div class="flex self-start">
-				<button
-					aria-label={$i18n.t('Close Banner')}
-					on:click={() => {
-						dismiss(banner.id);
-					}}
-					class="  -mt-1 -mb-2 -translate-y-[1px] ml-1.5 mr-1 text-base-400 dark:hover:text-base-0"
-					>&times;</button
-				>
+				{#if banner.dismissible}
+					<button
+						on:click={() => {
+							dismiss(banner.id);
+						}}
+						class="  -mt-1 -mb-2 -translate-y-[1px] ml-1.5 mr-1 text-gray-400 dark:hover:text-white"
+						>&times;</button
+					>
+				{/if}
 			</div>
 		</div>
 	{/if}
 {/if}
+
+<style>
+	.banner-content :global(strong) {
+		font-weight: 700;
+	}
+
+	.banner-content :global(em) {
+		font-style: italic;
+	}
+
+	.banner-content :global(a) {
+		text-decoration: underline;
+		font-weight: 600;
+	}
+
+	.banner-content :global(a:hover) {
+		opacity: 0.8;
+	}
+
+	.banner-content :global(p) {
+		display: inline;
+	}
+
+	.banner-content :global(code) {
+		background-color: rgba(0, 0, 0, 0.1);
+		padding: 0.125rem 0.25rem;
+		border-radius: 0.25rem;
+		font-family:
+			ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+			monospace;
+		font-size: 0.875em;
+	}
+
+	:global(.dark) .banner-content :global(code) {
+		background-color: rgba(255, 255, 255, 0.1);
+	}
+
+	.banner-content :global(ul),
+	.banner-content :global(ol) {
+		display: inline;
+		margin: 0;
+		padding: 0;
+		list-style-position: inside;
+	}
+
+	.banner-content :global(li) {
+		display: inline;
+	}
+
+	.banner-content :global(li::after) {
+		content: ' • ';
+		margin: 0 0.25rem;
+	}
+
+	.banner-content :global(li:last-child::after) {
+		content: '';
+		margin: 0;
+	}
+
+	.banner-content :global(blockquote) {
+		display: inline;
+		font-style: italic;
+		opacity: 0.9;
+	}
+</style>

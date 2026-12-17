@@ -1,98 +1,70 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import type { HTMLTextareaAttributes } from 'svelte/elements';
+	import { onMount, tick } from 'svelte';
 
 	export let value = '';
 	export let placeholder = '';
-	export let rows = 1;
-	export let minSize: number | null = null;
-	export let maxSize: number | null = null;
-	export let required = false;
-	export let readonly = false;
-	export let disabled = false;
-	export let id: string | undefined = undefined;
-	export let autocomplete: HTMLTextareaAttributes['autocomplete'] = undefined;
-	export let spellcheck: boolean | undefined = undefined;
-	export let autocapitalize: HTMLTextareaAttributes['autocapitalize'] = undefined;
-	export let onKeydown: (event: KeyboardEvent) => void = () => {};
 	export let className =
-		'w-full rounded-lg px-3.5 py-2 text-sm bg-base-50 dark:text-base-300 dark:bg-base-850 outline-hidden  h-full';
-	export let ariaLabel: string | null = null;
+		'w-full rounded-lg px-3 py-2 text-sm bg-gray-50 dark:text-gray-300 dark:bg-gray-850 outline-none resize-none h-full';
 
-	export let onInput: (event: Event) => void = () => {};
-	export let onBlur: (event: FocusEvent) => void = () => {};
+	export let onKeydown: Function = () => {};
 
-	let textareaElement: HTMLTextAreaElement | null = null;
+	let textareaElement: any;
 
-	// The bound element exists on mount. Cancel the layout callback on navigation.
-	onMount(() => {
-		resize();
-		const frame = requestAnimationFrame(resize);
-		return () => cancelAnimationFrame(frame);
+	$: if (textareaElement) {
+		if (textareaElement.innerText !== value && value !== '') {
+			textareaElement.innerText = value ?? '';
+		}
+	}
+
+	// Adjust height on mount and after setting the element.
+	onMount(async () => {
+		await tick();
 	});
 
-	const resize = () => {
-		if (textareaElement) {
-			// Remember scrolled ancestors before resizing; typing should not rearrange the scenery.
-			const activeScrollParents: { el: HTMLElement; top: number }[] = [];
-			let p = textareaElement.parentNode;
-			while (p && p !== document.body) {
-				if (p instanceof HTMLElement && p.scrollTop > 0) {
-					activeScrollParents.push({ el: p, top: p.scrollTop });
-				}
-				p = p.parentNode;
-			}
-			const windowScrollY = window.scrollY;
+	// Handle paste event to ensure only plaintext is pasted
+	function handlePaste(event: ClipboardEvent) {
+		event.preventDefault(); // Prevent the default paste action
+		const clipboardData = event.clipboardData?.getData('text/plain'); // Get plaintext from clipboard
 
-			textareaElement.style.height = '';
-
-			// A hidden textarea (e.g. in a background tab) measures 0; leave sizing to field-sizing.
-			let height = textareaElement.scrollHeight;
-			if (height === 0) return;
-			if (maxSize && height > maxSize) {
-				height = maxSize;
-			}
-			if (minSize && height < minSize) {
-				height = minSize;
-			}
-
-			textareaElement.style.height = `${height}px`;
-
-			// Restore only changed offsets; the rest of the page can stay seated.
-			activeScrollParents.forEach((p) => {
-				if (p.el.scrollTop !== p.top) p.el.scrollTop = p.top;
-			});
-			if (window.scrollY !== windowScrollY) {
-				window.scrollTo(window.scrollX, windowScrollY);
-			}
-		}
-	};
+		// Insert plaintext into the textarea
+		document.execCommand('insertText', false, clipboardData);
+	}
 </script>
 
-<textarea
+<div
+	contenteditable="true"
 	bind:this={textareaElement}
-	bind:value
-	{placeholder}
-	aria-label={ariaLabel || placeholder}
-	class={className}
-	style="field-sizing: content;{maxSize ? ` max-height: ${maxSize}px;` : ''}"
-	{rows}
-	{required}
-	{readonly}
-	{disabled}
-	{id}
-	{autocomplete}
-	{spellcheck}
-	{autocapitalize}
-	on:keydown={onKeydown}
-	on:input={(e) => {
-		resize();
+	class="{className} whitespace-pre-wrap relative {value
+		? !value.trim()
+			? 'placeholder'
+			: ''
+		: 'placeholder'}"
+	style="field-sizing: content; -moz-user-select: text !important;"
+	on:input={() => {
+		const text = textareaElement.innerText;
+		if (text === '\n') {
+			value = '';
+			return;
+		}
 
-		onInput(e);
+		value = text;
 	}}
-	on:focus={() => {
-		resize();
-	}}
-	on:blur={onBlur}
-	on:change
-></textarea>
+	on:paste={handlePaste}
+	on:keydown={onKeydown}
+	data-placeholder={placeholder}
+/>
+
+<style>
+	.placeholder::before {
+		/* absolute */
+		position: absolute;
+		content: attr(data-placeholder);
+		color: var(--placeholder-color);
+		overflow: hidden;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 1;
+		pointer-events: none;
+		touch-action: none;
+	}
+</style>

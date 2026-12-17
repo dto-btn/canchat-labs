@@ -1,35 +1,31 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
-	import dayjs from 'dayjs';
+	import { getI18n } from '$lib/utils/context';
 
-	import { onMount, getContext, createEventDispatcher } from 'svelte';
-	const i18n = getContext('i18n');
+	import { toast } from 'svelte-sonner';
+
+	import { createEventDispatcher } from 'svelte';
+	const i18n = getI18n();
 	const dispatch = createEventDispatcher();
 
 	import Modal from '$lib/components/common/Modal.svelte';
+	import RichTextInput from '$lib/components/common/RichTextInput.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
-	import MicSolid from '$lib/components/icons/MicSolid.svelte';
+	import Mic from '$lib/components/icons/Mic.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import VoiceRecording from '$lib/components/chat/MessageInput/VoiceRecording.svelte';
 	export let show = false;
 
-	let name = $i18n.t('Untitled');
+	let name = 'Untitled';
 	let content = '';
 
 	let voiceInput = false;
 </script>
 
-<Modal
-	ariaLabel={$i18n.t('Add text content')}
-	size="full"
-	containerClassName=""
-	className="h-full bg-base-0 dark:bg-base-900"
-	bind:show
->
+<Modal size="full" containerClassName="" className="h-full bg-white dark:bg-gray-900" bind:show>
 	<div class="absolute top-0 right-0 p-5">
 		<button
 			aria-label={$i18n.t('Close')}
-			class="self-center dark:text-base-0"
+			class="self-center dark:text-white"
 			type="button"
 			on:click={() => {
 				show = false;
@@ -38,7 +34,7 @@
 			<XMark className="size-3.5" />
 		</button>
 	</div>
-	<div class="flex flex-col md:flex-row w-full h-full md:space-x-4 dark:text-base-200">
+	<div class="flex flex-col md:flex-row w-full h-full md:space-x-4 dark:text-gray-200">
 		<form
 			class="flex flex-col w-full h-full"
 			on:submit|preventDefault={() => {
@@ -60,10 +56,10 @@
 		>
 			<div class=" flex-1 w-full h-full flex justify-center overflow-auto px-5 py-4">
 				<div class=" max-w-3xl py-2 md:py-10 w-full flex flex-col gap-2">
-					<div class="shrink-0 w-full flex justify-between items-center">
+					<div class="flex-shrink-0 w-full flex justify-between items-center">
 						<div class="w-full">
 							<input
-								class="w-full text-3xl bg-transparent outline-hidden"
+								class="w-full text-3xl font-semibold bg-transparent outline-none"
 								type="text"
 								bind:value={name}
 								placeholder={$i18n.t('Title')}
@@ -73,28 +69,29 @@
 					</div>
 
 					<div class=" flex-1 w-full h-full">
-						<textarea
-							aria-label={$i18n.t('Content')}
-							class="w-full h-full min-h-[12.5rem] bg-transparent outline-none resize-none text-base leading-relaxed placeholder:text-base-300 dark:placeholder:text-base-600"
+						<RichTextInput
 							bind:value={content}
 							placeholder={$i18n.t('Write something...')}
+							preserveBreaks={true}
 						/>
 					</div>
 				</div>
 			</div>
 
-			<div class="flex flex-row items-center justify-end text-sm shrink-0 mt-1 p-4 gap-1.5">
+			<div
+				class="flex flex-row items-center justify-end text-sm font-medium flex-shrink-0 mt-1 p-4 gap-1.5"
+			>
 				<div class="">
 					{#if voiceInput}
 						<div class=" max-w-full w-full">
 							<VoiceRecording
 								bind:recording={voiceInput}
 								className="p-1"
-								onCancel={() => {
+								on:cancel={() => {
 									voiceInput = false;
 								}}
-								onConfirm={(data) => {
-									const { text, filename } = data;
+								on:confirm={(e) => {
+									const { text, filename } = e.detail;
 									content = `${content}${text} `;
 
 									voiceInput = false;
@@ -105,7 +102,7 @@
 						<Tooltip content={$i18n.t('Voice Input')}>
 							<button
 								aria-label={$i18n.t('Voice Input')}
-								class=" p-2 bg-base-50 text-base-700 dark:bg-base-700 dark:text-base-0 transition rounded-full"
+								class=" p-2 bg-gray-50 text-gray-700 dark:bg-gray-700 dark:text-white transition rounded-full"
 								type="button"
 								on:click={async () => {
 									try {
@@ -131,16 +128,16 @@
 									}
 								}}
 							>
-								<MicSolid className="size-5" />
+								<Mic className="size-5" />
 							</button>
 						</Tooltip>
 					{/if}
 				</div>
 
-				<div class=" shrink-0">
+				<div class=" flex-shrink-0">
 					<Tooltip content={$i18n.t('Save')}>
 						<button
-							class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0"
+							class=" px-3.5 py-2 bg-black text-white dark:bg-white dark:text-black transition rounded-full"
 							type="submit"
 						>
 							{$i18n.t('Save')}

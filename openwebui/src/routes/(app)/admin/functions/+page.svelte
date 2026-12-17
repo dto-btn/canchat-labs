@@ -1,20 +1,15 @@
 <script>
 	import { onMount } from 'svelte';
-	import { config, functions } from '$lib/stores';
-	import { goto } from '$app/navigation';
+	import { functions } from '$lib/stores';
 
 	import { getFunctions } from '$lib/apis/functions';
 	import Functions from '$lib/components/admin/Functions.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
 	onMount(async () => {
-		if (!$config?.features?.enable_functions) {
-			await goto('/admin', { replaceState: true });
-			return;
-		}
-
 		await Promise.all([
 			(async () => {
-				functions.set(await getFunctions(localStorage.token));
+				functions.set(await getFunctions(getRequestToken()));
 			})()
 		]);
 	});

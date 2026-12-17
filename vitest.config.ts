@@ -1,12 +1,23 @@
 import { defineConfig } from 'vitest/config';
+import { resolve } from 'node:path';
 
 export default defineConfig({
     root: import.meta.dirname,
 
     test: {
         projects: [
-            './openwebui/vite.config.ts',
-            './openwebui-tests/frontend/vitest.config.ts'
+            {
+                extends: './openwebui/vite.config.ts',
+                root: resolve(import.meta.dirname, 'openwebui'),
+
+                test: {
+                    name: 'open-webui',
+
+                    include: [
+                        'src/**/*.{test,spec}.{js,ts}'
+                    ]
+                }
+            }
         ],
 
         coverage: {

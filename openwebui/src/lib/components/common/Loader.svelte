@@ -4,8 +4,8 @@
 
 	let loaderElement: HTMLElement;
 
-	let observer;
-	let intervalId;
+	let observer: any;
+	let intervalId: any;
 
 	onMount(() => {
 		observer = new IntersectionObserver(
@@ -33,9 +33,7 @@
 	});
 
 	onDestroy(() => {
-		if (observer) {
-			observer.disconnect();
-		}
+		observer.disconnect();
 
 		if (intervalId) {
 			clearInterval(intervalId);

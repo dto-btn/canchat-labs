@@ -1,34 +1,25 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
-	import { getCitationPreview } from '$lib/utils/citations';
+	export let token: any;
+	export let onClick: Function = () => {};
 
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	let id = '';
+	function extractDataAttribute(input: any) {
+		// Use a regular expression to extract the value of the `data` attribute
+		const match = input.match(/data="([^"]*)"/);
+		// Check if a match was found and return the first captured group
+		return match ? match[1] : null;
+	}
 
-	export let citation: any;
-	export let onClick: () => void = () => {};
-
-	$: preview = getCitationPreview(citation);
+	$: id = extractDataAttribute(token.text);
 </script>
 
 <button
-	type="button"
-	aria-label={$i18n.t('View source: {{title}}', { title: preview.title })}
-	class="group flex h-full w-full flex-col px-3.5 py-2.5 text-left text-xs"
-	on:click={onClick}
+	class="text-xs font-medium w-fit translate-y-[2px] px-2 py-0.5 dark:bg-white/5 dark:text-white/60 dark:hover:text-white bg-gray-50 text-black/60 hover:text-black transition rounded-lg"
+	on:click={() => {
+		onClick(id);
+	}}
 >
-	<div
-		class="max-w-full break-words text-[0.8125rem] leading-5 text-base-900 group-hover:underline dark:text-base-100"
-	>
-		{preview.title}
-	</div>
-	{#if preview.url || preview.page !== null}
-		<div class="max-w-full truncate text-base-500 dark:text-base-400">
-			{preview.url ?? $i18n.t('Page {{number}}', { number: preview.page })}
-		</div>
-	{/if}
-	{#if preview.passage}
-		<div class="mt-1 break-words line-clamp-3 text-base-600 dark:text-base-300">
-			{preview.passage}
-		</div>
-	{/if}
+	<span class="line-clamp-1">
+		{id}
+	</span>
 </button>

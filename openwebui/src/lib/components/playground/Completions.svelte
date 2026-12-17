@@ -1,19 +1,18 @@
 <script lang="ts">
-	import { getPageContext } from '$lib/utils/page';
-	const { goto } = getPageContext();
+	import { getI18n } from '$lib/utils/context';
 
-	import { toast } from 'svelte-sonner';
-
-	import { onMount, tick, getContext } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 
 	import { WEBUI_BASE_URL } from '$lib/constants';
-	import { baseModels, WEBUI_NAME, config, user, models, settings, showSidebar } from '$lib/stores';
-	import { chatCompletion } from '$lib/apis/openai';
+	import { config, user, models, settings } from '$lib/stores';
+	import { generateOpenAIChatCompletion } from '$lib/apis/openai';
 
-	import { splitStream, resolveDefaultModelIds } from '$lib/utils';
-	import Spinner from '$lib/components/common/Spinner.svelte';
+	import { splitStream } from '$lib/utils';
+	import Selector from '$lib/components/chat/ModelSelector/Selector.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
-	const i18n = getContext('i18n');
+	const i18n = getI18n();
 
 	let loaded = false;
 	let text = '';
@@ -35,14 +34,13 @@
 
 	const stopResponse = () => {
 		stopResponseFlag = true;
-		console.log('stopResponse');
 	};
 
 	const textCompletionHandler = async () => {
-		const model = $baseModels.find((model) => model.id === selectedModelId);
+		const model = $models.find((model) => model.id === selectedModelId);
 
-		const [res, controller] = await chatCompletion(
-			localStorage.token,
+		const [res, controller] = await generateOpenAIChatCompletion(
+			getRequestToken(),
 			{
 				model: model.id,
 				stream: true,
@@ -80,13 +78,11 @@
 								console.log('done');
 							} else {
 								let data = JSON.parse(line.replace(/^data: /, ''));
-								console.log(data);
-
 								text += data.choices[0].delta.content ?? '';
 							}
 						}
 					}
-				} catch (error) {
+				} catch (error: any) {
 					console.log(error);
 				}
 
@@ -110,20 +106,40 @@
 			await goto('/');
 		}
 
-		selectedModelId =
-			resolveDefaultModelIds(
-				$baseModels,
-				$settings?.models,
-				$config?.default_models?.split(','),
-				$config?.fallback_default_models?.split(',')
-			)[0] ?? '';
+		if ($settings?.models) {
+			selectedModelId = $settings?.models[0];
+		} else if ($config?.default_models) {
+			selectedModelId = $config?.default_models.split(',')[0];
+		} else {
+			selectedModelId = '';
+		}
 		loaded = true;
 	});
 </script>
 
 <div class=" flex flex-col justify-between w-full overflow-y-auto h-full">
 	<div class="mx-auto w-full md:px-0 h-full">
-		<div class=" flex flex-col h-full px-2.5">
+		<div class=" flex flex-col h-full px-4">
+			<div class="flex flex-col justify-between mb-1 gap-1">
+				<div class="flex flex-col gap-1 w-full">
+					<div class="flex w-full">
+						<div class="overflow-hidden w-full">
+							<div class="max-w-full">
+								<Selector
+									placeholder={$i18n.t('Select a model')}
+									items={$models.map((model) => ({
+										value: model.id,
+										label: model.name,
+										model: model
+									}))}
+									bind:value={selectedModelId}
+								/>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
 			<div
 				class=" pt-0.5 pb-2.5 flex flex-col justify-between w-full flex-auto overflow-auto h-0"
 				id="messages-container"
@@ -133,50 +149,34 @@
 						<textarea
 							id="text-completion-textarea"
 							bind:this={textCompletionAreaElement}
-							class="w-full h-full p-3 bg-transparent border border-base-100/30 dark:border-base-850/30 outline-hidden resize-none rounded-lg text-sm"
+							class="w-full h-full p-3 bg-transparent border border-gray-50 dark:border-gray-850 outline-none resize-none rounded-lg text-sm"
 							bind:value={text}
 							placeholder={$i18n.t("You're a helpful assistant.")}
-							aria-label={$i18n.t('Completions')}
 						/>
 					</div>
 				</div>
 			</div>
 
-			<div class="pb-3 flex justify-between items-center">
-				<div class="flex-1">
-					<select
-						class="bg-transparent border border-base-100/30 dark:border-base-850/30 rounded-lg py-1 px-2 -mx-0.5 text-sm outline-hidden w-full"
-						aria-label={$i18n.t('Model')}
-						bind:value={selectedModelId}
+			<div class="pb-3 flex justify-end">
+				{#if !loading}
+					<button
+						class="px-3.5 py-1.5 text-sm font-medium bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full"
+						on:click={() => {
+							submitHandler();
+						}}
 					>
-						{#each $baseModels as model}
-							<option value={model.id} class="bg-base-50 dark:bg-base-700">{model.name}</option>
-						{/each}
-					</select>
-				</div>
-
-				<div class="flex gap-2 shrink-0 ml-2">
-					{#if !loading}
-						<button
-							class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0"
-							on:click={() => {
-								submitHandler();
-							}}
-						>
-							{$i18n.t('Run')}
-						</button>
-					{:else}
-						<button
-							class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-normal text-base-600 transition hover:bg-base-100 hover:text-base-900 disabled:opacity-60 dark:text-base-400 dark:hover:bg-base-850 dark:hover:text-base-0"
-							on:click={() => {
-								stopResponse();
-							}}
-						>
-							<Spinner className="size-4" />
-							{$i18n.t('Cancel')}
-						</button>
-					{/if}
-				</div>
+						{$i18n.t('Run')}
+					</button>
+				{:else}
+					<button
+						class="px-3 py-1.5 text-sm font-medium bg-gray-300 text-black transition rounded-full"
+						on:click={() => {
+							stopResponse();
+						}}
+					>
+						{$i18n.t('Cancel')}
+					</button>
+				{/if}
 			</div>
 		</div>
 	</div>

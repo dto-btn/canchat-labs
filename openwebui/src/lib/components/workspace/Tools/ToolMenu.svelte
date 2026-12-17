@@ -1,43 +1,33 @@
 <script lang="ts">
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	export let onComment: (request: CommentsRequest) => void;
-	import CommentButton from '$lib/components/comments/CommentButton.svelte';
-	export let resourceId = '';
-	import LockClosed from '$lib/components/icons/LockClosed.svelte';
-	import { getContext } from 'svelte';
+	import { getI18n } from '$lib/utils/context';
+
+	import { DropdownMenu } from 'bits-ui';
+	import { flyAndScale } from '$lib/utils/transitions';
 
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
-	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import GarbageBin from '$lib/components/icons/GarbageBin.svelte';
-	import Pencil from '$lib/components/icons/Pencil.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Share from '$lib/components/icons/Share.svelte';
 	import DocumentDuplicate from '$lib/components/icons/DocumentDuplicate.svelte';
-	import Download from '$lib/components/icons/Download.svelte';
-	import { config, user } from '$lib/stores';
+	import ArrowDownTray from '$lib/components/icons/ArrowDownTray.svelte';
 
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const i18n = getI18n();
 
 	export let editHandler: Function;
 	export let shareHandler: Function;
 	export let cloneHandler: Function;
 	export let exportHandler: Function;
 	export let deleteHandler: Function;
-	export let accessHandler: (() => void) | null = null;
 	export let onClose: Function;
 
-	export let show = false;
-
-	const closeMenu = () => {
-		show = false;
-		onClose();
-	};
+	let show = false;
 </script>
 
 <Dropdown
+	ariaLabel={$i18n.t('More')}
 	bind:show
-	onOpenChange={(state) => {
-		if (state === false) {
+	on:change={(e) => {
+		if (e.detail === false) {
 			onClose();
 		}
 	}}
@@ -47,13 +37,17 @@
 	</Tooltip>
 
 	<div slot="content">
-		<DropdownMenu className="min-w-[10.625rem]">
-			<button
-				class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
-				draggable="false"
+		<DropdownMenu.Content
+			class="w-full max-w-[160px] rounded-xl px-1 py-1.5 border border-gray-300/30 dark:border-gray-700/50 z-50 bg-white dark:bg-gray-850 dark:text-white shadow"
+			sideOffset={-2}
+			side="bottom"
+			align="start"
+			transition={flyAndScale}
+		>
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-2 text-sm  font-medium cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800  rounded-md"
 				on:click={() => {
 					editHandler();
-					closeMenu();
 				}}
 			>
 				<svg
@@ -62,7 +56,7 @@
 					viewBox="0 0 24 24"
 					stroke-width="1.5"
 					stroke="currentColor"
-					class="size-3.5"
+					class="w-4 h-4"
 				>
 					<path
 						stroke-linecap="round"
@@ -72,83 +66,51 @@
 				</svg>
 
 				<div class="flex items-center">{$i18n.t('Edit')}</div>
-			</button>
-			<CommentButton
-				{onComment}
-				modal
-				menu
-				resource={{ resource_type: 'tool', resource_id: resourceId }}
-				onOpen={() => (show = false)}
-			/>
-			{#if accessHandler}
-				<button
-					type="button"
-					class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
-					on:click={() => {
-						accessHandler?.();
-						closeMenu();
-					}}
-				>
-					<LockClosed className="size-3.5" />
-					<div class="flex items-center">{$i18n.t('Access')}</div>
-				</button>
-			{/if}
+			</DropdownMenu.Item>
 
-			{#if $config.features.enable_community_sharing}
-				<button
-					class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
-					draggable="false"
-					on:click={() => {
-						shareHandler();
-						closeMenu();
-					}}
-				>
-					<Share className="size-3.5" />
-					<div class="flex items-center">{$i18n.t('Share')}</div>
-				</button>
-			{/if}
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-2 text-sm  font-medium cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800  rounded-md"
+				on:click={() => {
+					shareHandler();
+				}}
+			>
+				<Share />
+				<div class="flex items-center">{$i18n.t('Share')}</div>
+			</DropdownMenu.Item>
 
-			<button
-				class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
-				draggable="false"
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-2 text-sm  font-medium cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
 				on:click={() => {
 					cloneHandler();
-					closeMenu();
 				}}
 			>
-				<DocumentDuplicate className="size-3.5" />
+				<DocumentDuplicate />
 
 				<div class="flex items-center">{$i18n.t('Clone')}</div>
-			</button>
+			</DropdownMenu.Item>
 
-			{#if $user?.role === 'admin' || $user?.permissions?.workspace?.tools_export}
-				<button
-					class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
-					draggable="false"
-					on:click={() => {
-						exportHandler();
-						closeMenu();
-					}}
-				>
-					<Download className="size-3.5" />
-
-					<div class="flex items-center">{$i18n.t('Export')}</div>
-				</button>
-			{/if}
-
-			<hr class="border-base-50 dark:border-base-850/30 mx-1 my-0.5" />
-
-			<button
-				class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
-				draggable="false"
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-2 text-sm  font-medium cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
 				on:click={() => {
-					deleteHandler();
-					closeMenu();
+					exportHandler();
 				}}
 			>
-				<GarbageBin className="size-3.5" />
+				<ArrowDownTray />
+
+				<div class="flex items-center">{$i18n.t('Export')}</div>
+			</DropdownMenu.Item>
+
+			<hr class="border-gray-100 dark:border-gray-800 my-1" />
+
+			<DropdownMenu.Item
+				class="flex  gap-2  items-center px-3 py-2 text-sm  font-medium cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => {
+					deleteHandler();
+				}}
+			>
+				<GarbageBin strokeWidth="2" />
 				<div class="flex items-center">{$i18n.t('Delete')}</div>
-			</button>
-		</DropdownMenu>
+			</DropdownMenu.Item>
+		</DropdownMenu.Content>
 	</div>
 </Dropdown>

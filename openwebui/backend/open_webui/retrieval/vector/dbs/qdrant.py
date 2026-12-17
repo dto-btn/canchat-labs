@@ -1,267 +1,473 @@
-"""
-NOTE: This vector database integration is community-supported and maintained on a best-effort basis.
-"""
-
+import asyncio
+import inspect
 import logging
-from typing import Any, Optional
-from urllib.parse import urlparse
+import threading
+from functools import wraps
+from typing import Optional
+
+from qdrant_client import AsyncQdrantClient, models
+from qdrant_client.http.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    HnswConfigDiff,
+    MatchValue,
+    PointStruct,
+    ScalarQuantization,
+    ScalarQuantizationConfig,
+    ScalarType,
+    VectorParams,
+)
 
 from open_webui.config import (
     QDRANT_API_KEY,
-    QDRANT_COLLECTION_PREFIX,
-    QDRANT_GRPC_PORT,
-    QDRANT_HNSW_M,
-    QDRANT_ON_DISK,
+    QDRANT_ENABLE_QUANTIZATION,
+    QDRANT_ON_DISK_HNSW,
+    QDRANT_ON_DISK_PAYLOAD,
+    QDRANT_ON_DISK_VECTOR,
     QDRANT_PREFER_GRPC,
-    QDRANT_TIMEOUT,
-    QDRANT_URI,
+    QDRANT_TIMEOUT_SECONDS,
+    QDRANT_URL,
 )
-from open_webui.retrieval.vector.main import (
-    GetResult,
-    SearchResult,
-    VectorDBBase,
-    VectorItem,
-)
-from open_webui.retrieval.vector.utils import iter_filter_conditions, process_metadata
-from qdrant_client import QdrantClient as Qclient
-from qdrant_client.http.models import PointStruct
-from qdrant_client.models import models
-
-NO_LIMIT = 999999999
-SCROLL_PAGE_SIZE = 1000
+from open_webui.env import SRC_LOG_LEVELS
+from open_webui.retrieval.vector.locks import get_collection_lock_manager
+from open_webui.retrieval.vector.main import GetResult, SearchResult, VectorItem
 
 log = logging.getLogger(__name__)
+log.setLevel(SRC_LOG_LEVELS["RAG"])
 
 
-def _metadata_filter(key: str, op: str, value: Any) -> models.FieldCondition:
-    match = models.MatchAny(any=value) if op == '$in' else models.MatchValue(value=value)
-    return models.FieldCondition(key=f'metadata.{key}', match=match)
+def with_qdrant_client(func):
+    """Inject the loop-scoped Qdrant client for async instance methods."""
+
+    @wraps(func)
+    async def wrapper(self, *args, **kwargs):
+        client = await self._get_client()
+        return await func(self, client, *args, **kwargs)
+
+    return wrapper
 
 
-class QdrantClient(VectorDBBase):
+# Global distributed lock manager for collection-level synchronization.
+_collection_lock_manager = get_collection_lock_manager()
+
+
+class QdrantClient:
     def __init__(self):
-        self.collection_prefix = QDRANT_COLLECTION_PREFIX
-        self.QDRANT_URI = QDRANT_URI
-        self.QDRANT_API_KEY = QDRANT_API_KEY
-        self.QDRANT_ON_DISK = QDRANT_ON_DISK
-        self.PREFER_GRPC = QDRANT_PREFER_GRPC
-        self.GRPC_PORT = QDRANT_GRPC_PORT
-        self.QDRANT_TIMEOUT = QDRANT_TIMEOUT
-        self.QDRANT_HNSW_M = QDRANT_HNSW_M
+        # Keep one async client per event loop to avoid closing a client that
+        # is still serving requests on another loop.
+        self._clients_by_loop: dict[int, AsyncQdrantClient] = {}
+        # Loop objects are stored alongside clients so _prune_closed_loops() can
+        # call loop.is_closed() and evict entries for loops that have since ended.
+        self._loops_by_id: dict[int, asyncio.AbstractEventLoop] = {}
+        self._fallback_client: Optional[AsyncQdrantClient] = None
+        # NOTE: threading.Lock is intentional here because these sections only do
+        # fast synchronous reference swaps. Never add await calls while holding it.
+        self._client_lock = threading.Lock()
 
-        if not self.QDRANT_URI:
-            self.client = None
+    def _build_client(self) -> AsyncQdrantClient:
+        return AsyncQdrantClient(
+            url=QDRANT_URL,
+            api_key=QDRANT_API_KEY,
+            timeout=int(QDRANT_TIMEOUT_SECONDS),
+            prefer_grpc=QDRANT_PREFER_GRPC,
+        )
+
+    @staticmethod
+    async def _maybe_await(value):
+        if inspect.isawaitable(value):
+            return await value
+        return value
+
+    async def _close_client(self, client: Optional[AsyncQdrantClient]) -> None:
+        if client is None:
             return
 
-        # Unified handling for either scheme
-        parsed = urlparse(self.QDRANT_URI)
-        host = parsed.hostname or self.QDRANT_URI
-        http_port = parsed.port or 6333  # default REST port
+        try:
+            close_method = getattr(client, "aclose", None)
+            if close_method is not None:
+                await self._maybe_await(close_method())
+                return
 
-        if self.PREFER_GRPC:
-            self.client = Qclient(
-                host=host,
-                port=http_port,
-                grpc_port=self.GRPC_PORT,
-                prefer_grpc=self.PREFER_GRPC,
-                https=parsed.scheme == 'https' if parsed.scheme in ('http', 'https') else None,
-                api_key=self.QDRANT_API_KEY,
-                timeout=self.QDRANT_TIMEOUT,
-            )
-        else:
-            self.client = Qclient(
-                url=self.QDRANT_URI,
-                api_key=self.QDRANT_API_KEY,
-                timeout=QDRANT_TIMEOUT,
-            )
+            close_method = getattr(client, "close", None)
+            if close_method is not None:
+                await self._maybe_await(close_method())
+        except Exception as e:
+            log.debug(f"Error closing stale Qdrant client: {type(e).__name__}: {e}")
 
-    def _result_to_get_result(self, points) -> GetResult:
+    def _prune_closed_loops(self) -> None:
+        """Remove entries for closed event loops. Must be called with _client_lock held.
+
+        Stale clients are closed asynchronously on the current running loop (if any)
+        so this method never blocks the caller. On the no-running-loop path the
+        client is simply de-referenced and left to the GC.
+        """
+        stale_ids = [
+            loop_id for loop_id, loop in self._loops_by_id.items() if loop.is_closed()
+        ]
+        if not stale_ids:
+            return
+
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+
+        for loop_id in stale_ids:
+            client = self._clients_by_loop.pop(loop_id, None)
+            self._loops_by_id.pop(loop_id, None)
+            if client is not None and current_loop is not None:
+                # create_task is synchronous and safe to call while holding the
+                # threading.Lock because we are on the running loop's thread.
+                current_loop.create_task(self._close_client(client))
+
+        log.info(
+            f"Pruned {len(stale_ids)} stale Qdrant client(s) for closed loops: "
+            f"remaining_active={len(self._clients_by_loop)}"
+        )
+
+    def _get_or_create_client_for_current_loop(self) -> AsyncQdrantClient:
+        """Return a client bound to the current asyncio loop.
+
+        Clients are pooled per loop id to avoid cross-loop replacement races.
+        """
+        try:
+            current_loop = asyncio.get_running_loop()
+            current_loop_id = id(current_loop)
+        except RuntimeError:
+            current_loop = None
+            current_loop_id = None
+
+        with self._client_lock:
+            self._prune_closed_loops()
+
+            if current_loop_id is None:
+                if self._fallback_client is None:
+                    self._fallback_client = self._build_client()
+                return self._fallback_client
+
+            client = self._clients_by_loop.get(current_loop_id)
+            if client is not None:
+                return client
+
+            client = self._build_client()
+            self._clients_by_loop[current_loop_id] = client
+            self._loops_by_id[current_loop_id] = current_loop
+
+            if len(self._clients_by_loop) > 1:
+                log.info(
+                    "Created additional loop-scoped Qdrant client: "
+                    f"loop_id={current_loop_id}, active_loops={len(self._clients_by_loop)}"
+                )
+
+            return client
+
+    async def _get_client(self) -> AsyncQdrantClient:
+        return self._get_or_create_client_for_current_loop()
+
+    @property
+    def client(self):
+        """
+        Compatibility accessor.
+
+        Returns a loop-aware cached client synchronously.
+        """
+        return self._get_or_create_client_for_current_loop()
+
+    async def close(self):
+        """Close all cached loop-scoped clients, if any."""
+        with self._client_lock:
+            clients = list(self._clients_by_loop.values())
+            fallback_client = self._fallback_client
+            self._clients_by_loop.clear()
+            self._loops_by_id.clear()
+            self._fallback_client = None
+
+        if fallback_client is not None:
+            clients.append(fallback_client)
+
+        # Close each client once even if structures referenced the same object.
+        seen = set()
+        for client in clients:
+            if id(client) in seen:
+                continue
+            seen.add(id(client))
+            await self._close_client(client)
+
+    @staticmethod
+    def _build_filter(filter_data: Optional[dict]) -> Optional[Filter]:
+        if not filter_data:
+            return None
+
+        conditions = [
+            FieldCondition(key=key, match=MatchValue(value=value))
+            for key, value in filter_data.items()
+        ]
+        return Filter(must=conditions)
+
+    @with_qdrant_client
+    async def has_collection(
+        self, client: AsyncQdrantClient, collection_name: str
+    ) -> bool:
+        return await client.collection_exists(collection_name=collection_name)
+
+    @with_qdrant_client
+    async def list_collections(self, client: AsyncQdrantClient) -> list[str]:
+        collections_response = await client.get_collections()
+        return [collection.name for collection in collections_response.collections]
+
+    def _result_to_get_result(self, result) -> GetResult:
         ids = []
         documents = []
         metadatas = []
-
-        for point in points:
-            payload = point.payload
-            ids.append(point.id)
-            documents.append(payload['text'])
-            metadatas.append(payload['metadata'])
+        # Check if result is valid and has records
+        if result and len(result) > 0 and len(result[0]) > 0:
+            # Iterate over the tuple of records
+            for record in result[0]:
+                ids.append([record.id])
+                documents.append([record.payload["text"]])
+                metadatas.append([record.payload["metadata"]])
 
         return GetResult(
             **{
-                'ids': [ids],
-                'documents': [documents],
-                'metadatas': [metadatas],
+                "ids": ids,
+                "documents": documents,
+                "metadatas": metadatas,
             }
         )
 
-    def _scroll_points(
-        self, collection_name: str, scroll_filter: Optional[models.Filter] = None, limit: Optional[int] = None
-    ) -> list:
-        # Paged so a strict-mode max_query_limit does not reject the read
-        points = []
-        offset = None
-        while True:
-            page_size = SCROLL_PAGE_SIZE if limit is None else min(SCROLL_PAGE_SIZE, limit - len(points))
-            page, offset = self.client.scroll(
-                collection_name=f'{self.collection_prefix}_{collection_name}',
-                scroll_filter=scroll_filter,
-                limit=page_size,
-                offset=offset,
+    def _result_to_search_result(self, result) -> SearchResult:
+        ids = []
+        distances = []
+        documents = []
+        metadatas = []
+
+        for point in result.points:
+            ids.append([point.id])
+            distances.append([point.score])
+            documents.append([point.payload["text"]])
+            metadatas.append([point.payload["metadata"]])
+
+        return SearchResult(
+            **{
+                "ids": ids,
+                "distances": distances,
+                "documents": documents,
+                "metadatas": metadatas,
+            }
+        )
+
+    @with_qdrant_client
+    async def get_collection_sample_metadata(
+        self, client: AsyncQdrantClient, collection_name: str
+    ) -> Optional[dict]:
+        """Get metadata from a sample point in the collection to check properties like age."""
+        try:
+            points, _ = await client.scroll(
+                collection_name=collection_name,
+                limit=1,
+                with_payload=True,
             )
-            points.extend(page)
-            if offset is None or len(points) == limit:
-                return points
+            if points and len(points) > 0:
+                point = points[0]
+                if hasattr(point, "payload") and point.payload:
+                    return point.payload.get("metadata", {})
+            return None
+        except Exception:
+            return None
 
-    def _create_collection(self, collection_name: str, dimension: int):
-        collection_name_with_prefix = f'{self.collection_prefix}_{collection_name}'
-        self.client.create_collection(
-            collection_name=collection_name_with_prefix,
-            vectors_config=models.VectorParams(
-                size=dimension,
-                distance=models.Distance.COSINE,
-                on_disk=self.QDRANT_ON_DISK,
-            ),
-            hnsw_config=models.HnswConfigDiff(
-                m=self.QDRANT_HNSW_M,
-            ),
+    @with_qdrant_client
+    async def _delete_collection_unlocked(
+        self, client: AsyncQdrantClient, collection_name: str
+    ):
+        try:
+            result = await client.delete_collection(collection_name=collection_name)
+            log.info(f"Deleted collection: {collection_name}")
+            return result
+        except Exception as e:
+            if not await client.collection_exists(collection_name=collection_name):
+                return True
+            log.error(
+                f"Error deleting collection {collection_name}: {type(e).__name__}: {e}"
+            )
+            raise
+
+    async def delete_collection(self, collection_name: str):
+        """
+        Delete the collection based on the collection name.
+        Uses distributed Redis locking to prevent race conditions across instances.
+        """
+        async with _collection_lock_manager.acquire_lock(collection_name):
+            return await self._delete_collection_unlocked(collection_name)
+
+    @with_qdrant_client
+    async def search(
+        self,
+        client: AsyncQdrantClient,
+        collection_name: str,
+        vectors: list[list[float | int]],
+        limit: int,
+    ) -> Optional[SearchResult]:
+        result = await client.query_points(
+            collection_name=collection_name,
+            query=vectors,
+            limit=limit,
+            with_payload=True,
+        )
+        return self._result_to_search_result(result)
+
+    @with_qdrant_client
+    async def query(
+        self,
+        client: AsyncQdrantClient,
+        collection_name: str,
+        filter: dict,
+        limit: Optional[int] = None,
+    ) -> Optional[GetResult]:
+        try:
+            if not await client.collection_exists(collection_name=collection_name):
+                return None
+
+            points, _ = await client.scroll(
+                collection_name=collection_name,
+                scroll_filter=self._build_filter(filter),
+                limit=limit or 1,
+            )
+
+            return self._result_to_get_result(points)
+        except Exception as e:
+            log.error(f"Error querying Qdrant collection {collection_name}: {e}")
+            return None
+
+    @with_qdrant_client
+    async def get(
+        self, client: AsyncQdrantClient, collection_name: str
+    ) -> Optional[GetResult]:
+        points = await client.count(collection_name=collection_name)
+        if points.count:
+            result = await client.scroll(
+                collection_name=collection_name,
+                with_payload=True,
+                limit=points.count,
+            )
+
+            return self._result_to_get_result(result)
+
+        return None
+
+    async def insert(
+        self,
+        collection_name: str,
+        items: list[VectorItem],
+    ):
+        return await self.upsert(
+            collection_name=collection_name,
+            items=items,
         )
 
-        # Create payload indexes for efficient filtering
-        self.client.create_payload_index(
-            collection_name=collection_name_with_prefix,
-            field_name='metadata.hash',
-            field_schema=models.KeywordIndexParams(
-                type=models.KeywordIndexType.KEYWORD,
-                is_tenant=False,
-                on_disk=self.QDRANT_ON_DISK,
-            ),
-        )
-        self.client.create_payload_index(
-            collection_name=collection_name_with_prefix,
-            field_name='metadata.file_id',
-            field_schema=models.KeywordIndexParams(
-                type=models.KeywordIndexType.KEYWORD,
-                is_tenant=False,
-                on_disk=self.QDRANT_ON_DISK,
-            ),
-        )
-        log.info('collection %s successfully created!', collection_name_with_prefix)
+    async def _ensure_collection_exists(
+        self,
+        client: AsyncQdrantClient,
+        collection_name: str,
+        items: list[VectorItem],
+    ) -> None:
+        if await client.collection_exists(collection_name=collection_name):
+            return
 
-    def _create_collection_if_not_exists(self, collection_name, dimension):
-        if not self.has_collection(collection_name=collection_name):
-            self._create_collection(collection_name=collection_name, dimension=dimension)
+        quantization_config = (
+            ScalarQuantization(
+                scalar=ScalarQuantizationConfig(type=ScalarType.INT8, always_ram=True)
+            )
+            if QDRANT_ENABLE_QUANTIZATION
+            else None
+        )
 
-    def _create_points(self, items: list[VectorItem]):
-        return [
+        try:
+            await client.create_collection(
+                collection_name=collection_name,
+                on_disk_payload=QDRANT_ON_DISK_PAYLOAD,
+                hnsw_config=HnswConfigDiff(on_disk=QDRANT_ON_DISK_HNSW),
+                vectors_config=VectorParams(
+                    size=len(items[0]["vector"]),
+                    distance=Distance.COSINE,
+                    on_disk=QDRANT_ON_DISK_VECTOR,
+                    multivector_config=models.MultiVectorConfig(
+                        comparator=models.MultiVectorComparator.MAX_SIM
+                    ),
+                    quantization_config=quantization_config,
+                ),
+            )
+            log.info(f"Created new collection: {collection_name}")
+        except Exception as e:
+            if await client.collection_exists(collection_name=collection_name):
+                return
+            log.error(
+                f"Error creating collection {collection_name}: {type(e).__name__}: {e}"
+            )
+            raise
+
+    @with_qdrant_client
+    async def _upsert_unlocked(
+        self,
+        client: AsyncQdrantClient,
+        collection_name: str,
+        items: list[VectorItem],
+    ):
+        await self._ensure_collection_exists(client, collection_name, items)
+
+        points = [
             PointStruct(
-                id=item['id'],
-                vector=item['vector'],
-                payload={'text': item['text'], 'metadata': process_metadata(item['metadata'])},
+                id=item["id"],
+                vector=item["vector"],
+                payload={"text": item["text"], "metadata": item["metadata"]},
             )
             for item in items
         ]
 
-    def has_collection(self, collection_name: str) -> bool:
-        return self.client.collection_exists(f'{self.collection_prefix}_{collection_name}')
+        # wait=True ensures data is committed before returning.
+        return await client.upsert(
+            collection_name=collection_name,
+            points=points,
+            wait=True,
+        )
 
-    def delete_collection(self, collection_name: str):
-        return self.client.delete_collection(collection_name=f'{self.collection_prefix}_{collection_name}')
-
-    def search(
+    async def upsert(
         self,
         collection_name: str,
-        vectors: list[list[float | int]],
-        filter: Optional[dict] = None,
-        limit: int = 10,
-    ) -> Optional[SearchResult]:
-        # Search for the nearest neighbor items based on the vectors and return 'limit' number of results.
-        if limit is None:
-            limit = NO_LIMIT  # otherwise qdrant would set limit to 10!
+        items: list[VectorItem],
+    ):
+        """
+        Update the items in the collection, if the items are not present, insert them.
+        If the collection does not exist, it will be created.
 
-        conditions = [_metadata_filter(key, op, value) for key, op, value in iter_filter_conditions(filter)]
-        query_filter = models.Filter(must=conditions) if conditions else None
-        query_response = self.client.query_points(
-            collection_name=f'{self.collection_prefix}_{collection_name}',
-            query=vectors[0],
-            limit=limit,
-            query_filter=query_filter,
-        )
-        get_result = self._result_to_get_result(query_response.points)
-        return SearchResult(
-            ids=get_result.ids,
-            documents=get_result.documents,
-            metadatas=get_result.metadatas,
-            # qdrant distance is [-1, 1], normalize to [0, 1]
-            distances=[[(point.score + 1.0) / 2.0 for point in query_response.points]],
-        )
+        Uses distributed Redis locking to prevent race conditions across multiple instances.
+        """
+        async with _collection_lock_manager.acquire_lock(collection_name):
+            return await self._upsert_unlocked(collection_name, items)
 
-    def query(self, collection_name: str, filter: dict, limit: Optional[int] = None):
-        # Construct the filter string for querying
-        if not self.has_collection(collection_name):
-            return None
-        try:
-            field_conditions = []
-            for key, value in filter.items():
-                field_conditions.append(
-                    models.FieldCondition(key=f'metadata.{key}', match=models.MatchValue(value=value))
-                )
-
-            points = self._scroll_points(collection_name, models.Filter(should=field_conditions), limit)
-            return self._result_to_get_result(points)
-        except Exception as e:
-            log.exception(f"Error querying a collection '{collection_name}': {e}")
-            return None
-
-    def get(self, collection_name: str) -> Optional[GetResult]:
-        # Get all the items in the collection.
-        points = self._scroll_points(collection_name)
-        return self._result_to_get_result(points)
-
-    def insert(self, collection_name: str, items: list[VectorItem]):
-        # Insert the items into the collection, if the collection does not exist, it will be created.
-        self._create_collection_if_not_exists(collection_name, len(items[0]['vector']))
-        points = self._create_points(items)
-        self.client.upload_points(f'{self.collection_prefix}_{collection_name}', points, wait=True)
-
-    def upsert(self, collection_name: str, items: list[VectorItem]):
-        # Update the items in the collection, if the items are not present, insert them. If the collection does not exist, it will be created.
-        self._create_collection_if_not_exists(collection_name, len(items[0]['vector']))
-        points = self._create_points(items)
-        return self.client.upsert(f'{self.collection_prefix}_{collection_name}', points)
-
-    def delete(
+    @with_qdrant_client
+    async def delete(
         self,
+        client: AsyncQdrantClient,
         collection_name: str,
         ids: Optional[list[str]] = None,
         filter: Optional[dict] = None,
     ):
-        # Delete by point ID: the point ID is the item's id (see _create_points).
-        # Filtering on metadata.id silently misses points whose payload omits an
-        # id (e.g. memories), leaving orphaned vectors behind.
         if ids:
-            return self.client.delete(
-                collection_name=f'{self.collection_prefix}_{collection_name}',
-                points_selector=models.PointIdsList(points=ids),
-            )
+            selector = ids
+        elif filter:
+            selector = self._build_filter(filter)
+        else:
+            raise ValueError("Either ids or filter must be provided for delete()")
 
-        field_conditions = []
-        if filter:
-            for key, value in filter.items():
-                field_conditions.append(
-                    models.FieldCondition(
-                        key=f'metadata.{key}',
-                        match=models.MatchValue(value=value),
-                    )
-                )
-
-        return self.client.delete(
-            collection_name=f'{self.collection_prefix}_{collection_name}',
-            points_selector=models.FilterSelector(filter=models.Filter(must=field_conditions)),
+        return await client.delete(
+            collection_name=collection_name,
+            points_selector=selector,
         )
 
-    def reset(self):
-        # Resets the database. This will delete all collections and item entries.
-        collection_names = self.client.get_collections().collections
-        for collection_name in collection_names:
-            if collection_name.name.startswith(self.collection_prefix):
-                self.client.delete_collection(collection_name=collection_name.name)
+    @with_qdrant_client
+    async def reset(self, client: AsyncQdrantClient):
+        collection_response = await client.get_collections()
+
+        for collection in collection_response.collections:
+            await client.delete_collection(collection_name=collection.name)

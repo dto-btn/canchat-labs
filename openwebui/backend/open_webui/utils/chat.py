@@ -1,252 +1,50 @@
-import json
 import logging
 import sys
-import time
-from typing import Any, Optional
 
-from aiocache import cached
-from fastapi import HTTPException, Request, status
-from open_webui.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
-from open_webui.functions import generate_function_chat_completion
-from open_webui.models.models import Models
-from open_webui.models.users import UserModel
-from open_webui.routers.ollama import (
-    generate_chat_completion as generate_ollama_chat_completion,
-)
-from open_webui.routers.openai import (
-    generate_chat_completion as generate_openai_chat_completion,
-)
-from open_webui.routers.pipelines import (
-    process_pipeline_inlet_filter,
-    process_pipeline_outlet_filter,
-)
+from typing import Any
+import secrets
+import json
+import inspect
+
+from fastapi import Request
+from starlette.responses import StreamingResponse
+
+
 from open_webui.socket.main import (
     get_event_call,
     get_event_emitter,
 )
-from open_webui.utils.audit import log_model_usage
-from open_webui.utils.chat_id import get_temporary_chat_session_id
-from open_webui.utils.filter import (
-    get_filter_functions,
-    process_filter_functions,
+from open_webui.functions import generate_function_chat_completion
+
+from open_webui.routers.openai import (
+    generate_chat_completion as generate_openai_chat_completion,
 )
-from open_webui.utils.json_codec import JSONCodec
-from open_webui.utils.models import check_model_access, get_all_models, add_tether_model
-from open_webui.utils.payload import apply_system_prompt_to_body, convert_chat_completions_payload_to_ollama
+
+from open_webui.routers.ollama import (
+    generate_chat_completion as generate_ollama_chat_completion,
+)
+
+from open_webui.routers.pipelines import (
+    process_pipeline_inlet_filter,
+    process_pipeline_outlet_filter,
+)
+
+from open_webui.models.functions import Functions
+
+
+from open_webui.utils.plugin import load_function_module_by_id
+from open_webui.utils.models import get_all_models, check_model_access
+from open_webui.utils.payload import convert_payload_openai_to_ollama
 from open_webui.utils.response import (
-    convert_ollama_response_to_chat_completions,
-    convert_ollama_stream_to_chat_completions,
-    get_response_usage,
+    convert_response_ollama_to_openai,
+    convert_streaming_response_ollama_to_openai,
 )
-from open_webui.utils.router_models import resolve_router_model
-from starlette.responses import JSONResponse, Response, StreamingResponse
+
+from open_webui.env import SRC_LOG_LEVELS, GLOBAL_LOG_LEVEL, BYPASS_MODEL_ACCESS_CONTROL
 
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)
 log = logging.getLogger(__name__)
-
-
-TEMPORARY_CHAT_TTL = 24 * 60 * 60
-_temporary_chat_owners: dict[str, tuple[float, dict]] = {}
-
-
-def _temporary_chat_key(chat_id):
-    return f'{REDIS_KEY_PREFIX}:chat:{chat_id}:session'
-
-
-async def get_temporary_chat(redis, chat_id):
-    if redis is not None:
-        value = await redis.get(_temporary_chat_key(chat_id))
-        return json.loads(value) if value else None
-    expiry, owner = _temporary_chat_owners.get(chat_id, (0, None))
-    if expiry <= time.monotonic():
-        _temporary_chat_owners.pop(chat_id, None)
-        return None
-    return owner
-
-
-async def register_temporary_chat_session(redis, chat_id, user_id, session_id, session_owner, *, create=False):
-    """Only an authenticated live socket can create or reattach its user's chat."""
-    origin = get_temporary_chat_session_id(chat_id)
-    if not origin or not session_id or session_owner != user_id:
-        return False
-    owner = await get_temporary_chat(redis, chat_id)
-    if owner is None:
-        if not create or origin != session_id:
-            return False
-    elif owner['user_id'] != user_id:
-        return False
-
-    value = {'user_id': user_id, 'session_id': session_id}
-    if redis is not None:
-        encoded = json.dumps(value, sort_keys=True)
-        if owner is None:
-            return bool(
-                await redis.set(_temporary_chat_key(chat_id), encoded, nx=True, ex=TEMPORARY_CHAT_TTL)
-            ) or await register_temporary_chat_session(redis, chat_id, user_id, session_id, session_owner)
-        # An expired/replaced record must not be overwritten after the ownership check.
-        return bool(
-            await redis.eval(
-                "if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end "
-                "redis.call('set', KEYS[1], ARGV[2], 'EX', ARGV[3]); return 1",
-                1,
-                _temporary_chat_key(chat_id),
-                json.dumps(owner, sort_keys=True),
-                encoded,
-                TEMPORARY_CHAT_TTL,
-            )
-        )
-    now = time.monotonic()
-    for key, (expiry, _) in list(_temporary_chat_owners.items()):
-        if expiry <= now:
-            _temporary_chat_owners.pop(key, None)
-    _temporary_chat_owners[chat_id] = (now + TEMPORARY_CHAT_TTL, value)
-    return True
-
-
-# When the question has been asked, let silence not be the
-# answer. But if the answer must wait, let it come honest.
-async def dispatch_chat_completion(
-    request: Request,
-    form_data: dict,
-    user: Any,
-    bypass_filter: bool = False,
-    bypass_system_prompt: bool = False,
-):
-    log.debug('generate_chat_completion: %s', form_data)
-    if BYPASS_MODEL_ACCESS_CONTROL:
-        bypass_filter = True
-
-    # Propagate bypass_filter and bypass_system_prompt via request.state so that
-    # downstream route handlers (openai/ollama) can read them without exposing
-    # them as query parameters.
-    request.state.bypass_filter = bypass_filter
-    request.state.bypass_system_prompt = bypass_system_prompt
-
-    if hasattr(request.state, 'metadata'):
-        if 'metadata' not in form_data:
-            form_data['metadata'] = request.state.metadata
-        else:
-            form_data['metadata'] = {
-                **form_data['metadata'],
-                **request.state.metadata,
-            }
-
-    model_id = form_data['model']
-    models = await add_tether_model(request, user, model_id)
-    # Single lookup — membership check plus getitem would be two Redis
-    # round trips on a Redis-backed model pool.
-    model = models.get(model_id)
-    if model is None:
-        raise Exception('Model not found')
-
-    # Check if user has access to the model
-    if not bypass_filter and user.role == 'user':
-        try:
-            await check_model_access(user, model)
-        except Exception as e:
-            raise e
-
-    # Router model: target already resolved by process_chat_payload.
-    # Inject selected_model_id and strategy into the response for the frontend.
-    metadata = form_data.get('metadata', {})
-    selected_model_id = metadata.pop('selected_model_id', None)
-    strategy = metadata.pop('strategy', None)
-    # Also clear from request.state.metadata so the merge on the recursive
-    # call doesn't re-add them.
-    if hasattr(request.state, 'metadata'):
-        request.state.metadata.pop('selected_model_id', None)
-        request.state.metadata.pop('strategy', None)
-
-    # Fallback for paths that skip process_chat_payload (title, tags, follow-ups),
-    # so background tasks for sensitive chats are routed too.
-    if not selected_model_id and model.get('owned_by') == 'router':
-        # Tasks route on the text they are about, not on their own instructions.
-        task_body = metadata.get('task_body')
-        routing_form_data = form_data
-        if task_body:
-            messages = list(task_body.get('messages') or [])
-            if task_body.get('prompt'):
-                messages.append({'role': 'user', 'content': task_body['prompt']})
-            messages += [{'role': 'assistant', 'content': content} for content in task_body.get('responses') or []]
-            routing_form_data = {**form_data, 'messages': messages}
-        selected_model_id, strategy = await resolve_router_model(model['id'], routing_form_data, user)
-        form_data['model'] = selected_model_id
-
-        # bypass_filter recursion below skips the access check; gate the resolved model here.
-        if not bypass_filter and user.role == 'user':
-            selected_model = request.app.state.MODELS.get(selected_model_id)
-            if selected_model:
-                await check_model_access(user, selected_model)
-
-    if selected_model_id:
-        if form_data.get('stream') == True:
-
-            async def stream_wrapper(stream):
-                yield f'data: {JSONCodec.dumps({"selected_model_id": selected_model_id, "strategy": strategy})}\n\n'
-                async for chunk in stream:
-                    yield chunk
-
-            response = await dispatch_chat_completion(
-                request,
-                form_data,
-                user,
-                bypass_filter=True,
-                bypass_system_prompt=bypass_system_prompt,
-            )
-            # Upstream errors come back as a response object.
-            if not isinstance(response, StreamingResponse):
-                return response
-            return StreamingResponse(
-                stream_wrapper(response.body_iterator),
-                media_type='text/event-stream',
-                background=response.background,
-            )
-        else:
-            response = await dispatch_chat_completion(
-                request,
-                form_data,
-                user,
-                bypass_filter=True,
-                bypass_system_prompt=bypass_system_prompt,
-            )
-            if not isinstance(response, dict):
-                return response
-            return {**response, 'selected_model_id': selected_model_id, 'strategy': strategy}
-
-    if model.get('pipe'):
-        # Below does not require bypass_filter because this is the only route the uses this function and it is already bypassing the filter
-        return await generate_function_chat_completion(request, form_data, user=user, models=models)
-    if model.get('owned_by') == 'ollama':
-        # Apply before Ollama conversion so tool follow-ups keep the model system prompt
-        if not bypass_system_prompt:
-            model_info = await Models.get_model_by_id(form_data['model'])
-            if model_info:
-                system = model_info.params.model_dump().get('system')
-                form_data = await apply_system_prompt_to_body(system, form_data, metadata, user)
-            request.state.bypass_system_prompt = True
-
-        # Using /ollama/api/chat endpoint
-        form_data = convert_chat_completions_payload_to_ollama(form_data)
-        response = await generate_ollama_chat_completion(
-            request=request,
-            form_data=form_data,
-            user=user,
-        )
-        if form_data.get('stream'):
-            response.headers['content-type'] = 'text/event-stream'
-            return StreamingResponse(
-                convert_ollama_stream_to_chat_completions(response),
-                headers=dict(response.headers),
-                background=response.background,
-            )
-        else:
-            return convert_ollama_response_to_chat_completions(response)
-    else:
-        return await generate_openai_chat_completion(
-            request=request,
-            form_data=form_data,
-            user=user,
-        )
+log.setLevel(SRC_LOG_LEVELS["MAIN"])
 
 
 async def generate_chat_completion(
@@ -254,24 +52,103 @@ async def generate_chat_completion(
     form_data: dict,
     user: Any,
     bypass_filter: bool = False,
-    bypass_system_prompt: bool = False,
 ):
-    # Read before dispatch; pipes take the metadata and may swap in their base model.
-    model_id = form_data.get('model')
-    task = (form_data.get('metadata') or {}).get('task')
+    if BYPASS_MODEL_ACCESS_CONTROL:
+        bypass_filter = True
 
-    response = await dispatch_chat_completion(request, form_data, user, bypass_filter, bypass_system_prompt)
+    models = request.app.state.MODELS
 
-    # Task calls never reach the chat response handler, which logs chat replies.
-    if task and isinstance(response, dict):
-        log_model_usage(
-            request,
-            user,
-            response.get('selected_model_id') or model_id,
-            get_response_usage(response),
-            task=task,
+    model_id = form_data["model"]
+    if model_id not in models:
+        raise Exception("Model not found")
+
+    # Process the form_data through the pipeline
+    try:
+        form_data = process_pipeline_inlet_filter(request, form_data, user, models)
+    except Exception as e:
+        raise e
+
+    model = models[model_id]
+
+    # Check if user has access to the model
+    if not bypass_filter and user.role == "user":
+        try:
+            check_model_access(user, model)
+        except Exception as e:
+            raise e
+
+    if model["owned_by"] == "arena":
+        model_ids = model.get("info", {}).get("meta", {}).get("model_ids")
+        filter_mode = model.get("info", {}).get("meta", {}).get("filter_mode")
+        if model_ids and filter_mode == "exclude":
+            model_ids = [
+                model["id"]
+                for model in list(request.app.state.MODELS.values())
+                if model.get("owned_by") != "arena" and model["id"] not in model_ids
+            ]
+
+        selected_model_id = None
+        if isinstance(model_ids, list) and model_ids:
+            selected_model_id = secrets.choice(model_ids)
+        else:
+            model_ids = [
+                model["id"]
+                for model in list(request.app.state.MODELS.values())
+                if model.get("owned_by") != "arena"
+            ]
+            selected_model_id = secrets.choice(model_ids)
+
+        form_data["model"] = selected_model_id
+
+        if form_data.get("stream") == True:
+
+            async def stream_wrapper(stream):
+                yield f"data: {json.dumps({'selected_model_id': selected_model_id})}\n\n"
+                async for chunk in stream:
+                    yield chunk
+
+            response = await generate_chat_completion(
+                request, form_data, user, bypass_filter=True
+            )
+            return StreamingResponse(
+                stream_wrapper(response.body_iterator),
+                media_type="text/event-stream",
+                background=response.background,
+            )
+        else:
+            return {
+                **(
+                    await generate_chat_completion(
+                        request, form_data, user, bypass_filter=True
+                    )
+                ),
+                "selected_model_id": selected_model_id,
+            }
+
+    if model.get("pipe"):
+        # Below does not require bypass_filter because this is the only route the uses this function and it is already bypassing the filter
+        return await generate_function_chat_completion(
+            request, form_data, user=user, models=models
         )
-    return response
+    if model["owned_by"] == "ollama":
+        # Using /ollama/api/chat endpoint
+        form_data = convert_payload_openai_to_ollama(form_data)
+        response = await generate_ollama_chat_completion(
+            request=request, form_data=form_data, user=user, bypass_filter=bypass_filter
+        )
+        if form_data.get("stream"):
+            response.headers["content-type"] = "text/event-stream"
+            return StreamingResponse(
+                convert_streaming_response_ollama_to_openai(response),
+                headers=dict(response.headers),
+                background=response.background,
+            )
+        else:
+            return convert_response_ollama_to_openai(response)
+    else:
+        return await generate_openai_chat_completion(
+            request=request, form_data=form_data, user=user, bypass_filter=bypass_filter
+        )
 
 
 chat_completion = generate_chat_completion
@@ -279,59 +156,230 @@ chat_completion = generate_chat_completion
 
 async def chat_completed(request: Request, form_data: dict, user: Any):
     if not request.app.state.MODELS:
-        await get_all_models(request, user=user)
-
-    models = await add_tether_model(request, user, form_data.get('model'))
+        await get_all_models(request)
+    models = request.app.state.MODELS
 
     data = form_data
-
-    if not data.get('id'):
-        raise Exception('Missing message id')
-
-    model_id = data['model']
+    model_id = data["model"]
     if model_id not in models:
-        raise Exception('Model not found')
+        raise Exception("Model not found")
 
     model = models[model_id]
 
     try:
-        data = await process_pipeline_outlet_filter(request, data, user, models)
-    except HTTPException:
-        raise
+        data = process_pipeline_outlet_filter(request, data, user, models)
     except Exception as e:
-        raise Exception(f'Error: {e}')
+        log.exception("chat_completed pipeline outlet failed")
 
-    if not data.get('id'):
-        raise Exception('Missing message id')
+    __event_emitter__ = get_event_emitter(
+        {
+            "chat_id": data["chat_id"],
+            "message_id": data["id"],
+            "session_id": data["session_id"],
+            "user_id": user.id,
+        }
+    )
 
-    metadata = {
-        'chat_id': data['chat_id'],
-        'message_id': data['id'],
-        'filter_ids': data.get('filter_ids', []),
-        'session_id': data['session_id'],
-        'user_id': user.id,
-    }
+    __event_call__ = get_event_call(
+        {
+            "chat_id": data["chat_id"],
+            "message_id": data["id"],
+            "session_id": data["session_id"],
+            "user_id": user.id,
+        }
+    )
 
-    extra_params = {
-        '__event_emitter__': await get_event_emitter(metadata),
-        '__event_call__': await get_event_call(metadata),
-        '__user__': user.model_dump() if isinstance(user, UserModel) else {},
-        '__metadata__': metadata,
-        '__request__': request,
-        '__model__': model,
-    }
+    def get_priority(function_id):
+        function = Functions.get_function_by_id(function_id)
+        if function is not None and hasattr(function, "valves"):
+            # TODO: Fix FunctionModel to include vavles
+            return (function.valves if function.valves else {}).get("priority", 0)
+        return 0
 
-    try:
-        filter_functions = await get_filter_functions(request, model, metadata.get('filter_ids', []))
+    filter_ids = [function.id for function in Functions.get_global_filter_functions()]
+    if "info" in model and "meta" in model["info"]:
+        filter_ids.extend(model["info"]["meta"].get("filterIds", []))
+        filter_ids = list(set(filter_ids))
 
-        result, _ = await process_filter_functions(
-            request=request,
-            filter_context=None,
-            filter_functions=filter_functions,
-            filter_type='outlet',
-            form_data=data,
-            extra_params=extra_params,
-        )
-        return result
-    except Exception as e:
-        raise Exception(f'Error: {e}')
+    enabled_filter_ids = [
+        function.id
+        for function in Functions.get_functions_by_type("filter", active_only=True)
+    ]
+    filter_ids = [
+        filter_id for filter_id in filter_ids if filter_id in enabled_filter_ids
+    ]
+
+    # Sort filter_ids by priority, using the get_priority function
+    filter_ids.sort(key=get_priority)
+
+    for filter_id in filter_ids:
+        filter = Functions.get_function_by_id(filter_id)
+        if not filter:
+            continue
+
+        if filter_id in request.app.state.FUNCTIONS:
+            function_module = request.app.state.FUNCTIONS[filter_id]
+        else:
+            function_module, _, _ = load_function_module_by_id(filter_id)
+            request.app.state.FUNCTIONS[filter_id] = function_module
+
+        if hasattr(function_module, "valves") and hasattr(function_module, "Valves"):
+            valves = Functions.get_function_valves_by_id(filter_id)
+            function_module.valves = function_module.Valves(
+                **(valves if valves else {})
+            )
+
+        if not hasattr(function_module, "outlet"):
+            continue
+        try:
+            outlet = function_module.outlet
+
+            # Get the signature of the function
+            sig = inspect.signature(outlet)
+            params = {"body": data}
+
+            # Extra parameters to be passed to the function
+            extra_params = {
+                "__model__": model,
+                "__id__": filter_id,
+                "__event_emitter__": __event_emitter__,
+                "__event_call__": __event_call__,
+                "__request__": request,
+            }
+
+            # Add extra params in contained in function signature
+            for key, value in extra_params.items():
+                if key in sig.parameters:
+                    params[key] = value
+
+            if "__user__" in sig.parameters:
+                __user__ = {
+                    "id": user.id,
+                    "email": user.email,
+                    "name": user.name,
+                    "role": user.role,
+                }
+
+                try:
+                    if hasattr(function_module, "UserValves"):
+                        __user__["valves"] = function_module.UserValves(
+                            **Functions.get_user_valves_by_id_and_user_id(
+                                filter_id, user.id
+                            )
+                        )
+                except Exception as e:
+                    print(e)
+
+                params = {**params, "__user__": __user__}
+
+            if inspect.iscoroutinefunction(outlet):
+                data = await outlet(**params)
+            else:
+                data = outlet(**params)
+
+        except Exception as e:
+            log.exception(f"chat_completed outlet failed for filter '{filter_id}'")
+            continue
+
+    return data
+
+
+async def chat_action(request: Request, action_id: str, form_data: dict, user: Any):
+    if "." in action_id:
+        action_id, sub_action_id = action_id.split(".")
+    else:
+        sub_action_id = None
+
+    action = Functions.get_function_by_id(action_id)
+    if not action:
+        raise Exception(f"Action not found: {action_id}")
+
+    if not request.app.state.MODELS:
+        await get_all_models(request)
+    models = request.app.state.MODELS
+
+    data = form_data
+    model_id = data["model"]
+
+    if model_id not in models:
+        raise Exception("Model not found")
+    model = models[model_id]
+
+    __event_emitter__ = get_event_emitter(
+        {
+            "chat_id": data["chat_id"],
+            "message_id": data["id"],
+            "session_id": data["session_id"],
+            "user_id": user.id,
+        }
+    )
+    __event_call__ = get_event_call(
+        {
+            "chat_id": data["chat_id"],
+            "message_id": data["id"],
+            "session_id": data["session_id"],
+            "user_id": user.id,
+        }
+    )
+
+    if action_id in request.app.state.FUNCTIONS:
+        function_module = request.app.state.FUNCTIONS[action_id]
+    else:
+        function_module, _, _ = load_function_module_by_id(action_id)
+        request.app.state.FUNCTIONS[action_id] = function_module
+
+    if hasattr(function_module, "valves") and hasattr(function_module, "Valves"):
+        valves = Functions.get_function_valves_by_id(action_id)
+        function_module.valves = function_module.Valves(**(valves if valves else {}))
+
+    if hasattr(function_module, "action"):
+        try:
+            action = function_module.action
+
+            # Get the signature of the function
+            sig = inspect.signature(action)
+            params = {"body": data}
+
+            # Extra parameters to be passed to the function
+            extra_params = {
+                "__model__": model,
+                "__id__": sub_action_id if sub_action_id is not None else action_id,
+                "__event_emitter__": __event_emitter__,
+                "__event_call__": __event_call__,
+                "__request__": request,
+            }
+
+            # Add extra params in contained in function signature
+            for key, value in extra_params.items():
+                if key in sig.parameters:
+                    params[key] = value
+
+            if "__user__" in sig.parameters:
+                __user__ = {
+                    "id": user.id,
+                    "email": user.email,
+                    "name": user.name,
+                    "role": user.role,
+                }
+
+                try:
+                    if hasattr(function_module, "UserValves"):
+                        __user__["valves"] = function_module.UserValves(
+                            **Functions.get_user_valves_by_id_and_user_id(
+                                action_id, user.id
+                            )
+                        )
+                except Exception as e:
+                    print(e)
+
+                params = {**params, "__user__": __user__}
+
+            if inspect.iscoroutinefunction(action):
+                data = await action(**params)
+            else:
+                data = action(**params)
+
+        except Exception as e:
+            return Exception(f"Error: {e}")
+
+    return data

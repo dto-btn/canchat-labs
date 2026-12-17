@@ -1,132 +1,67 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
+import { apiBlob, apiJson } from '$lib/apis/client';
 
-export const getGravatarUrl = async (token: string, email: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/utils/gravatar?email=${email}`, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail ?? err;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
+const triggerDownload = (blob: Blob, filename: string) => {
+	const url = window.URL.createObjectURL(blob);
+	const anchor = document.createElement('a');
+	anchor.href = url;
+	anchor.download = filename;
+	document.body.appendChild(anchor);
+	anchor.click();
+	anchor.remove();
+	window.URL.revokeObjectURL(url);
 };
 
-export const executeCode = async (token: string, code: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/utils/code/execute`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			code: code
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-
-			error = err;
-			if (err.detail) {
-				error = err.detail;
-			}
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
+export const getGravatarUrl = async (email: string) => {
+	return apiJson(`${WEBUI_API_BASE_URL}/utils/gravatar?email=${encodeURIComponent(email)}`, {
+		method: 'GET'
+	});
 };
 
-export const formatPythonCode = async (token: string, code: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/utils/code/format`, {
+export const formatPythonCode = async (code: string) => {
+	return apiJson(`${WEBUI_API_BASE_URL}/utils/code/format`, {
 		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
 		body: JSON.stringify({
-			code: code
+			code
 		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
+	});
+};
+
+export const downloadChatAsPDF = async (title: string, messages: object[]) => {
+	return apiBlob(`${WEBUI_API_BASE_URL}/utils/pdf`, {
+		method: 'POST',
+		body: JSON.stringify({
+			title,
+			messages
 		})
-		.catch((err) => {
-			console.error(err);
+	});
+};
 
-			error = err;
-			if (err.detail) {
-				error = err.detail;
-			}
-			return null;
-		});
+export const getHTMLFromMarkdown = async (md: string) => {
+	const res = await apiJson<{ html: string }>(`${WEBUI_API_BASE_URL}/utils/markdown`, {
+		method: 'POST',
+		body: JSON.stringify({
+			md: md
+		})
+	});
 
-	if (error) {
-		throw error;
-	}
-
-	return res;
+	return res.html;
 };
 
 export const downloadDatabase = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/utils/db/download`, {
+	const blob = await apiBlob(`${WEBUI_API_BASE_URL}/utils/db/download`, {
 		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (response) => {
-			if (!response.ok) {
-				throw await response.json();
-			}
-			return response.blob();
-		})
-		.then((blob) => {
-			const url = window.URL.createObjectURL(blob);
-			const a = document.createElement('a');
-			a.href = url;
-			a.download = 'webui.db';
-			document.body.appendChild(a);
-			a.click();
-			window.URL.revokeObjectURL(url);
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
+		token
+	});
 
-	if (error) {
-		throw error;
-	}
+	triggerDownload(blob, 'webui.db');
+};
+
+export const downloadLiteLLMConfig = async (token: string) => {
+	const blob = await apiBlob(`${WEBUI_API_BASE_URL}/utils/litellm/config`, {
+		method: 'GET',
+		token
+	});
+
+	triggerDownload(blob, 'config.yaml');
 };

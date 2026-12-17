@@ -7,11 +7,6 @@ on:
       - main
     paths:
       - "openwebui/**"
-      - "openwebui-tests/unit/**"
-      - "openwebui-tests/harness/**"
-      - "openwebui-tests/conftest.py"
-      - "openwebui-tests/pyproject.toml"
-      - "openwebui-tests/COVERED_RELEASE"
       - "upstream.json"
       - ".nvmrc"
       - ".npmrc"
@@ -30,10 +25,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OPEN_WEBUI_SOURCE_DIR: ${{ github.workspace }}/openwebui/backend
-  WEBUI_SECRET_KEY: ci-backend-test-key
-  OWUI_TEST_COVERAGE: "1"
-  OWUI_TEST_COVERAGE_DIR: ${{ github.workspace }}/backend-coverage
+  WEBUI_SECRET_KEY: ci-backend-test-key-for-validation-only
+  COVERAGE_FILE: ${{ github.workspace }}/backend-coverage/.coverage
+
+  # Disable telemetry during CI testing.
+  OTEL_SDK_DISABLED: "true"
 
 defaults:
   run:
@@ -78,6 +74,11 @@ jobs:
           --output-format=github
           openwebui
 
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install centrally managed backend dependencies
         run: >
           uv sync
@@ -102,7 +103,7 @@ jobs:
 
           mkdir -p "$DATA_DIR"
           mkdir -p "$STATIC_DIR"
-          mkdir -p "$OWUI_TEST_COVERAGE_DIR"
+          mkdir -p backend-coverage
           mkdir -p backend-test-results
 
           {
@@ -110,20 +111,29 @@ jobs:
             echo "STATIC_DIR=$STATIC_DIR"
           } >> "$GITHUB_ENV"
 
-      - name: Run backend unit tests with coverage
-        working-directory: openwebui-tests
+      - name: Run backend tests with coverage
         run: |
-          # Compatibility exclusions for Open WebUI v0.13.4.
-          "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest unit \
-            -q \
-            --ignore=unit/frontend \
-            --ignore=unit/config/test_dependency_manifests.py \
-            --deselect=unit/deps/test_av.py::test_version_is_pinned_major \
-            --deselect=unit/footprint/test_process_state_inventory.py::test_every_process_lifetime_container_has_a_recorded_bound \
-            --deselect=unit/tools/test_tool_server_auth_and_terminal_cache.py::test_an_empty_cached_list_is_a_hit_when_no_connection_could_serve \
+          uv run --no-sync coverage run \
+            --source=openwebui/backend/open_webui \
+            --omit="*/open_webui/test/*" \
+            -m pytest -c pyproject.toml \
+            -q -ra \
             --junitxml="$GITHUB_WORKSPACE/backend-test-results/junit.xml" \
             --html="$GITHUB_WORKSPACE/backend-test-results/report.html" \
             --self-contained-html
+
+      - name: Generate backend coverage reports
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$COVERAGE_FILE" ]]; then
+            uv run --no-sync coverage report
+
+            uv run --no-sync coverage json \
+              -o backend-coverage/coverage.json
+
+            uv run --no-sync coverage html \
+              -d backend-coverage/html
+          fi
 
       - name: Publish backend coverage summary
         if: ${{ !cancelled() }}

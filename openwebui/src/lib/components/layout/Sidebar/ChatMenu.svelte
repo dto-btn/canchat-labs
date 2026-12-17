@@ -1,87 +1,96 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
-	import { getContext, setContext, tick } from 'svelte';
+	import { getI18n } from '$lib/utils/context';
+
+	import { DropdownMenu } from 'bits-ui';
+	import { flyAndScale } from '$lib/utils/transitions';
+	import { createEventDispatcher, tick } from 'svelte';
 
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
+	const dispatch = createEventDispatcher();
+
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
-	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
-	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import GarbageBin from '$lib/components/icons/GarbageBin.svelte';
+	import Pencil from '$lib/components/icons/Pencil.svelte';
 	import Tags from '$lib/components/chat/Tags.svelte';
+	import ArchiveBox from '$lib/components/icons/ArchiveBox.svelte';
+	import DocumentDuplicate from '$lib/components/icons/DocumentDuplicate.svelte';
+	import Bookmark from '$lib/components/icons/Bookmark.svelte';
+	import BookmarkSlash from '$lib/components/icons/BookmarkSlash.svelte';
 	import {
 		getChatById,
 		getChatPinnedStatusById,
 		toggleChatPinnedStatusById
 	} from '$lib/apis/chats';
-	import { chats, folders, settings, theme, user, visibleControls } from '$lib/stores';
 	import { createMessagesList } from '$lib/utils';
-	import { saveChatPdf, saveTextPdf } from '$lib/utils/pdf';
-	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
-	import ArchiveBoxIcon from '$lib/components/icons/ArchiveBox.svelte';
-	import CopyIcon from './icons/Copy.svelte';
-	import DownloadIcon from './icons/Download.svelte';
-	import EditPencilIcon from './icons/EditPencil.svelte';
-	import FolderIcon from '$lib/components/icons/Folder.svelte';
-	import Messages from '$lib/components/chat/Messages.svelte';
-	import PinIcon from './icons/Pin.svelte';
-	import PinSlashIcon from './icons/PinSlash.svelte';
-	import ShareIcon from './icons/Share.svelte';
-	import TrashIcon from './icons/Trash.svelte';
-	import ChatCheckIcon from '$lib/components/icons/ChatCheck.svelte';
+	import { downloadChatAsPDF } from '$lib/apis/utils';
+	import Download from '$lib/components/icons/Download.svelte';
+	import { toast } from 'svelte-sonner';
+	import { getRequestToken } from '$lib/services/auth';
+	import MoveChatModal from './MoveChatModal.svelte';
+	import Modal from '$lib/components/common/Modal.svelte';
 
-	const i18n = getContext('i18n');
-	setContext('exporting', true);
-
-	export let shareHandler: Function;
-	export let moveChatHandler: Function;
+	const i18n = getI18n();
 
 	export let cloneChatHandler: Function;
 	export let archiveChatHandler: Function;
 	export let renameHandler: Function;
 	export let deleteHandler: Function;
-	export let onOpen: () => void = () => {};
 	export let onClose: Function;
-	export let markUnreadHandler: Function = () => {};
-
+	export let buttonClass = '';
+	export let ariaLabel = '';
 	export let chatId = '';
-	export let archived = false;
-	export let readonly = false;
+	export let buttonID = '';
 
 	let show = false;
 	let pinned = false;
+	let showMove = false;
+	let showTags = false;
 
-	let chat = null;
-	let showFullMessages = false;
+	const handleEscape = async (event: CustomEvent<{ originalEvent: KeyboardEvent }>) => {
+		if (event.detail.originalEvent.key === 'Escape') {
+			event.preventDefault();
+			event.detail.originalEvent.stopPropagation();
+			show = false;
+			await tick();
+			document.getElementById(buttonID)?.focus();
+		}
+	};
 
-	export let onPinChange: (chat: {
-		pinned: boolean;
-		folder_id: string | null;
-	}) => void | Promise<void> = () => {};
+	const openDialog = async (dialog: 'move' | 'tags') => {
+		show = false;
+		await tick();
+		if (dialog === 'move') showMove = true;
+		else showTags = true;
+	};
 
 	const pinHandler = async () => {
-		const chat = await toggleChatPinnedStatusById(localStorage.token, chatId);
-		await onPinChange(chat);
+		await toggleChatPinnedStatusById(getRequestToken(), chatId);
+		dispatch('change', { buttonID });
+		if (pinned) {
+			toast.success($i18n.t('Chat unpinned. It will now appear in the regular list.'));
+		} else {
+			toast.success($i18n.t('Chat pinned. You can find it at the top section of your chat list.'));
+		}
 	};
 
 	const checkPinned = async () => {
-		pinned = await getChatPinnedStatusById(localStorage.token, chatId);
+		pinned = await getChatPinnedStatusById(getRequestToken(), chatId);
 	};
 
-	const getChatAsText = async (chat) => {
+	const getChatAsText = async (chat: any) => {
 		const history = chat.chat.history;
 		const messages = createMessagesList(history, history.currentId);
-		const chatText = messages.reduce((a, message, i, arr) => {
-			const content = getOutputText(message.output) || message.content || '';
-			return `${a}### ${message.role.toUpperCase()}\n${content}\n\n`;
+		const chatText = messages.reduce((a: any, message: any, i: any, arr: any) => {
+			return `${a}### ${message.role.toUpperCase()}\n${message.content}\n\n`;
 		}, '');
 
 		return chatText.trim();
 	};
 
 	const downloadTxt = async () => {
-		const chat = await getChatById(localStorage.token, chatId);
+		const chat: any = await getChatById(getRequestToken(), chatId);
 		if (!chat) {
 			return;
 		}
@@ -95,263 +104,189 @@
 	};
 
 	const downloadPdf = async () => {
-		chat = await getChatById(localStorage.token, chatId);
+		const chat: any = await getChatById(getRequestToken(), chatId);
 		if (!chat) {
 			return;
 		}
 
-		const filename = `chat-${chat.chat.title}.pdf`;
-		if (!($settings?.stylizedPdfExport ?? true)) {
-			await saveTextPdf(await getChatAsText(chat), filename);
-			return;
-		}
+		const history = chat.chat.history;
+		const messages = createMessagesList(history, history.currentId);
+		const blob = await downloadChatAsPDF(chat.chat.title, messages);
 
-		showFullMessages = true;
-		await tick();
-		try {
-			await saveChatPdf(document.getElementById('full-messages-container')!, filename);
-		} finally {
-			showFullMessages = false;
-		}
+		// Create a URL for the blob
+		const url = window.URL.createObjectURL(blob);
+
+		// Create a link element to trigger the download
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `chat-${chat.chat.title}.pdf`;
+
+		// Append the link to the body and click it programmatically
+		document.body.appendChild(a);
+		a.click();
+
+		// Remove the link from the body
+		document.body.removeChild(a);
+
+		// Revoke the URL to release memory
+		window.URL.revokeObjectURL(url);
 	};
 
-	const downloadJSONExport = async () => {
-		const chat = await getChatById(localStorage.token, chatId);
-
-		if (chat) {
-			let blob = new Blob([JSON.stringify([chat])], {
-				type: 'application/json'
-			});
-			saveAs(blob, `chat-export-${Date.now()}.json`);
-		}
-	};
-
-	$: if (show && !readonly) {
+	$: if (show) {
 		checkPinned();
 	}
 </script>
 
-{#if chat && showFullMessages}
-	<div class="hidden w-full h-full flex-col">
-		<div id="full-messages-container">
-			<Messages
-				className="h-full flex pt-4 pb-8 w-full"
-				chatId={`chat-preview-${chat?.id ?? ''}`}
-				user={$user}
-				readOnly={true}
-				history={chat.chat.history}
-				messages={chat.chat.messages}
-				autoScroll={true}
-				sendMessage={() => {}}
-				continueResponse={() => {}}
-				regenerateResponse={() => {}}
-				messagesCount={null}
-				editCodeBlock={false}
-			/>
-		</div>
+<MoveChatModal
+	bind:show={showMove}
+	{chatId}
+	returnFocusSelector={buttonID ? `#${buttonID}` : ''}
+	on:change={(e) => dispatch('change', { buttonID: e.detail.focusId })}
+/>
+
+<Modal
+	bind:show={showTags}
+	size="sm"
+	title={$i18n.t('Tags')}
+	labelledBy={`chat-tags-title-${chatId}`}
+	returnFocusSelector={buttonID ? `#${buttonID}` : ''}
+>
+	<div class="p-5 space-y-4">
+		<h2 id={`chat-tags-title-${chatId}`} class="text-lg font-semibold">{$i18n.t('Tags')}</h2>
+		<Tags
+			{chatId}
+			on:add={(e) => dispatch('tag', { type: 'add', name: e.detail.name })}
+			on:delete={(e) => dispatch('tag', { type: 'delete', name: e.detail.name })}
+		/>
+		<button type="button" class="rounded-lg px-3 py-2" on:click={() => (showTags = false)}
+			>{$i18n.t('Close')}</button
+		>
 	</div>
-{/if}
+</Modal>
 
 <Dropdown
-	closeOnSelect
 	bind:show
-	onOpenChange={(state) => {
-		if (state) {
-			onOpen();
-		} else {
+	on:keydown={handleEscape}
+	on:change={(e) => {
+		if (e.detail === false) {
 			onClose();
 		}
 	}}
+	{buttonClass}
+	{ariaLabel}
+	{buttonID}
 >
-	<Tooltip content={$i18n.t('More')}>
-		<slot />
-	</Tooltip>
+	<slot />
 
 	<div slot="content">
-		<DropdownMenu className="select-none min-w-[12.5rem] transition">
-			{#if !readonly && ($user?.role === 'admin' || ($user.permissions?.chat?.share ?? true))}
-				<button
-					role="menuitem"
-					draggable="false"
-					class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-					on:click={() => {
-						shareHandler();
-					}}
+		<DropdownMenu.Content
+			on:keydown={handleEscape}
+			class="w-full max-w-[200px] rounded-xl px-1 py-1.5 z-50 bg-white dark:bg-gray-850 dark:text-white shadow-lg"
+			sideOffset={-2}
+			side="bottom"
+			align="start"
+			transition={flyAndScale}
+		>
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => openDialog('move')}
+			>
+				<div>{$i18n.t('Move to folder')}</div>
+			</DropdownMenu.Item>
+
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => openDialog('tags')}
+			>
+				<div>{$i18n.t('Tags')}</div>
+			</DropdownMenu.Item>
+
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-1.5 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => {
+					pinHandler();
+				}}
+			>
+				{#if pinned}
+					<BookmarkSlash strokeWidth="2" />
+					<div class="flex items-center">{$i18n.t('Unpin')}</div>
+				{:else}
+					<Bookmark strokeWidth="2" />
+					<div class="flex items-center">{$i18n.t('Pin')}</div>
+				{/if}
+			</DropdownMenu.Item>
+
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-1.5 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => {
+					renameHandler();
+				}}
+			>
+				<Pencil strokeWidth="2" />
+				<div class="flex items-center">{$i18n.t('Rename')}</div>
+			</DropdownMenu.Item>
+
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-1.5 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => {
+					cloneChatHandler();
+				}}
+			>
+				<DocumentDuplicate strokeWidth="2" />
+				<div class="flex items-center">{$i18n.t('Clone')}</div>
+			</DropdownMenu.Item>
+
+			<DropdownMenu.Item
+				class="flex gap-2 items-center px-3 py-1.5 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
+				on:click={() => {
+					archiveChatHandler();
+				}}
+			>
+				<ArchiveBox strokeWidth="2" />
+				<div class="flex items-center">{$i18n.t('Archive')}</div>
+			</DropdownMenu.Item>
+
+			<DropdownMenu.Sub>
+				<DropdownMenu.SubTrigger
+					class="flex gap-2 items-center px-3 py-2 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
 				>
-					<ShareIcon className="size-3.5" strokeWidth="1.5" />
-					<div class="flex items-center">{$i18n.t('Share')}</div>
-				</button>
-			{/if}
+					<Download strokeWidth="2" />
 
-			{#if !readonly && ($user?.role === 'admin' || ($user.permissions?.chat?.export ?? true))}
-				<DropdownSub contentClass="select-none z-50">
-					<button
-						role="menuitem"
-						slot="trigger"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-					>
-						<DownloadIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Download')}</div>
-					</button>
-
-					<button
-						role="menuitem"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-						on:click={() => {
-							downloadJSONExport();
-						}}
-					>
-						<div class="flex items-center line-clamp-1">{$i18n.t('Export chat (.json)')}</div>
-					</button>
-
-					<button
-						role="menuitem"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
+					<div class="flex items-center">{$i18n.t('Download')}</div>
+				</DropdownMenu.SubTrigger>
+				<DropdownMenu.SubContent
+					class="w-full rounded-xl px-1 py-1.5 z-50 bg-white dark:bg-gray-850 dark:text-white shadow-lg"
+					transition={flyAndScale}
+					sideOffset={8}
+				>
+					<DropdownMenu.Item
+						class="flex gap-2 items-center px-3 py-2 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
 						on:click={() => {
 							downloadTxt();
 						}}
 					>
 						<div class="flex items-center line-clamp-1">{$i18n.t('Plain text (.txt)')}</div>
-					</button>
+					</DropdownMenu.Item>
 
-					<button
-						role="menuitem"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 select-none w-full"
+					<DropdownMenu.Item
+						class="flex gap-2 items-center px-3 py-2 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
 						on:click={() => {
-							toast.promise(downloadPdf(), {
-								loading: $i18n.t('Preparing download...'),
-								error: $i18n.t('Download failed')
-							});
+							downloadPdf();
 						}}
 					>
 						<div class="flex items-center line-clamp-1">{$i18n.t('PDF document (.pdf)')}</div>
-					</button>
-				</DropdownSub>
-			{/if}
-
-			<button
-				role="menuitem"
-				draggable="false"
-				class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
+					</DropdownMenu.Item>
+				</DropdownMenu.SubContent>
+			</DropdownMenu.Sub>
+			<DropdownMenu.Item
+				class="flex  gap-2  items-center px-3 py-1.5 text-sm  cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-md"
 				on:click={() => {
-					renameHandler();
+					deleteHandler();
 				}}
 			>
-				<EditPencilIcon className="size-3.5" strokeWidth="1.5" />
-				<div class="flex items-center">{$i18n.t('Rename')}</div>
-			</button>
-
-			{#if !readonly}
-				<button
-					role="menuitem"
-					draggable="false"
-					class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-					on:click={() => {
-						markUnreadHandler();
-					}}
-				>
-					<ChatCheckIcon className="size-3.5" strokeWidth="1.5" />
-					<div class="flex items-center">{$i18n.t('Mark as unread')}</div>
-				</button>
-
-				<hr class="border-base-50/30 dark:border-base-800/30 mx-1 my-0.5" />
-
-				<button
-					role="menuitem"
-					draggable="false"
-					class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-					on:click={() => {
-						pinHandler();
-					}}
-				>
-					{#if pinned}
-						<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Unpin')}</div>
-					{:else}
-						<PinIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Pin')}</div>
-					{/if}
-				</button>
-
-				{#if $user?.role === 'admin' || ($user?.permissions?.chat?.import ?? true)}
-					<button
-						role="menuitem"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-						on:click={() => {
-							cloneChatHandler();
-						}}
-					>
-						<CopyIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Clone')}</div>
-					</button>
-				{/if}
-
-				{#if chatId && $folders.length > 0}
-					<DropdownSub contentClass="select-none z-50 max-h-52 overflow-y-auto scrollbar-hidden">
-						<button
-							role="menuitem"
-							slot="trigger"
-							draggable="false"
-							class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 select-none w-full"
-						>
-							<FolderIcon className="size-3.5" />
-							<div class="flex items-center">{$i18n.t('Move')}</div>
-						</button>
-
-						{#each $folders.sort((a, b) => b.updated_at - a.updated_at) as folder}
-							<button
-								role="menuitem"
-								draggable="false"
-								class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 overflow-hidden w-full"
-								on:click={() => {
-									moveChatHandler(chatId, folder.id);
-								}}
-							>
-								<div class="shrink-0">
-									<FolderIcon className="size-3.5" />
-								</div>
-
-								<div class="truncate">{folder?.name ?? 'Folder'}</div>
-							</button>
-						{/each}
-					</DropdownSub>
-				{/if}
-
-				{#if $visibleControls['chat.archive']}
-					<button
-						role="menuitem"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-						on:click={() => {
-							archiveChatHandler();
-						}}
-					>
-						<ArchiveBoxIcon className="size-3.5" strokeWidth="1.7" />
-						<div class="flex items-center">
-							{archived ? $i18n.t('Unarchive') : $i18n.t('Archive')}
-						</div>
-					</button>
-				{/if}
-
-				{#if $user?.role === 'admin' || ($user?.permissions?.chat?.delete ?? true)}
-					<button
-						role="menuitem"
-						draggable="false"
-						class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-						on:click={() => {
-							deleteHandler();
-						}}
-					>
-						<TrashIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Delete')}</div>
-					</button>
-				{/if}
-			{/if}
-		</DropdownMenu>
+				<GarbageBin strokeWidth="2" />
+				<div class="flex items-center">{$i18n.t('Delete')}</div>
+			</DropdownMenu.Item>
+		</DropdownMenu.Content>
 	</div>
 </Dropdown>

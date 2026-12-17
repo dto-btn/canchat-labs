@@ -1,397 +1,186 @@
-<script>
-	import {
-		commentSurface,
-		contentHash,
-		commentSelectionDraft,
-		selectedComment
-	} from '$lib/components/comments/anchors';
-	import { config, user, mobile, settings, showEmbeds } from '$lib/stores';
-	import { onDestroy, onMount, tick, getContext, setContext } from 'svelte';
-	import { writable } from 'svelte/store';
-	const i18n = getContext('i18n');
+<script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+	import type { ResponseLanguage } from '$lib/utils/response-language';
+
+	import { onDestroy, onMount, tick, createEventDispatcher } from 'svelte';
+	const i18n = getI18n();
+	const dispatch = createEventDispatcher();
 
 	import Markdown from './Markdown.svelte';
-	import StructuredOutputRenderer from './StructuredOutputRenderer.svelte';
-	import { getOutputText } from './structuredOutput';
+	import { chatId, mobile, showArtifacts, showControls } from '$lib/stores';
 	import FloatingButtons from '../ContentRenderer/FloatingButtons.svelte';
-	import { createMessagesList, replaceOutsideCode } from '$lib/utils';
-	import { getCitations } from '$lib/utils/citations';
+	import { createMessagesList } from '$lib/utils';
 
-	/**
-	 * Extracts all top-level <details>...</details> blocks from content,
-	 * handling nested <details> via depth tracking.
-	 * Returns { detailsContent, plainContent }.
-	 */
-	const extractDetailsBlocks = (text) => {
-		const blocks = [];
-		let remaining = text;
-		let result = '';
-		const openTag = '<details';
-		const closeTag = '</details>';
-
-		while (true) {
-			const start = remaining.indexOf(openTag);
-			if (start === -1) {
-				result += remaining;
-				break;
-			}
-
-			result += remaining.slice(0, start);
-
-			// Find matching closing tag with depth tracking
-			let depth = 1;
-			let idx = start + openTag.length;
-			while (depth > 0 && idx < remaining.length) {
-				if (remaining.startsWith(openTag, idx)) {
-					depth++;
-				} else if (remaining.startsWith(closeTag, idx)) {
-					depth--;
-				}
-				if (depth > 0) idx++;
-			}
-
-			if (depth === 0) {
-				const end = idx + closeTag.length;
-				blocks.push(remaining.slice(start, end));
-				remaining = remaining.slice(end);
-			} else {
-				// Unmatched opening tag, treat as plain text
-				result += remaining.slice(start);
-				remaining = '';
-				break;
-			}
-		}
-
-		return {
-			detailsContent: blocks.join('\n'),
-			plainContent: result.trim()
-		};
-	};
-
-	export let id;
-	export let chatId = '';
-	export let content;
-	/** @type {import('./structuredOutput').OutputItem[]} */
-	export let output = [];
-
-	export let history;
-	export let messageId;
-
-	export let selectedModels = [];
-
-	export let done = true;
-	export let model = null;
-	export let sources = null;
+	export let id: any;
+	export let content: any;
+	export let language: ResponseLanguage | undefined = undefined;
+	export let history: any;
+	export let model: any = null;
+	export let sources: any = null;
 
 	export let save = false;
-	export let preview = false;
-	export let compactPreview = false;
 	export let floatingButtons = true;
 
-	export let editCodeBlock = true;
-	export let topPadding = false;
-	export let allowEmbeds = false;
-	export let allowToolApproval = false;
+	export let onSourceClick: () => void = () => {};
+	export let onAddMessages: (payload: {
+		modelId: string;
+		parentId: string;
+		messages: any[];
+	}) => void = () => {};
 
-	export let onSave = (e) => {};
-	export let onSourceClick = (e) => {};
-	export let onTaskClick = (e) => {};
-	export let onToolCallResolved = (e) => {};
-	export let onSetInputText = (text) => {};
-	/** Opens the chat's artifacts; null where messages render outside a chat. */
-	/** @type {((code?: string) => void) | null} */
-	export let onOpenArtifacts = null;
+	let contentContainerElement: any;
 
-	/** @type {HTMLDivElement | undefined} */
-	let contentContainerElement;
-	/** @type {{ closeHandler: () => void } | undefined} */
-	let floatingButtonsElement;
-	/** @type {Range | null} */
-	let floatingButtonsRange = null;
-	let selectedText = '';
-	let usingFloatingButtons = false;
+	let floatingButtonsElement: any;
 
-	let sourceIds = [];
-	/** @type {import('svelte/store').Writable<any[]>} */
-	const citations = writable([]);
-	setContext('citations', citations);
-	$: getSourceIds(sources);
-
-	const getSourceIds = (sources) => {
-		const showCitations = model?.info?.meta?.capabilities?.citations ?? true;
-		const sourceCitations = getCitations(sources);
-		citations.set(showCitations ? sourceCitations : []);
-		// Titles by citation number; numbers are shared across the chat, so there can be gaps.
-		const result = [];
-		for (const citation of sourceCitations) {
-			result[citation.number - 1] = showCitations ? citation.title : 'N/A';
-		}
-		sourceIds = result;
-	};
-
-	/** @param {string} messageContent */
-	const formatMessageContent = (messageContent) =>
-		model?.info?.meta?.capabilities?.citations == false
-			? replaceOutsideCode(messageContent, (segment) =>
-					segment.replace(/\s*(\[(?:\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\])+/g, '')
-				)
-			: messageContent;
-
-	const initialContent = content;
-	const initialOutputText = getOutputText(output);
-	// The final code fence can render after the response is marked done.
-	let hasStreamed = !done;
-	$: if (!done) hasStreamed = true;
-	const seenArtifactIds = new Set();
-	/** @type {ReturnType<typeof selectedComment>} */
-	let commentSelection = null;
-
-	const hasClosingCodeFence = (raw = '') => /(?:^|\n)```[ \t]*$/.test(raw.trimEnd());
-
-	const markdownUpdateHandler = /** @type {any} */ (
-		async (
-			/** @type {{ lang?: string; raw?: string; text?: string }} */ token,
-			codeBlockId = ''
-		) => {
-			const { lang = '', raw = '', text: code = '' } = token;
-			const normalizedLang = lang.toLowerCase();
-			const isArtifact =
-				['html', 'svg'].includes(normalizedLang) ||
-				(normalizedLang === 'xml' && code.toLowerCase().includes('<svg'));
-			const artifactId = codeBlockId || `${normalizedLang}:${raw}`;
-			if (!isArtifact || !hasClosingCodeFence(raw) || seenArtifactIds.has(artifactId)) return;
-			// Restored blocks are seen too, so continuing a response cannot reopen them.
-			seenArtifactIds.add(artifactId);
-
-			if (
-				onOpenArtifacts &&
-				hasStreamed &&
-				(content !== initialContent || getOutputText(output) !== initialOutputText) &&
-				($settings?.detectArtifacts ?? true) &&
-				!compactPreview &&
-				!$mobile
-			) {
-				await tick();
-				onOpenArtifacts();
-			}
-		}
-	);
-
-	const previewHandler = /** @type {any} */ (
-		async (/** @type {string} */ value) => {
-			showEmbeds.set(false);
-			onOpenArtifacts?.(value);
-		}
-	);
-
-	const updateSelection = () => {
-		if (usingFloatingButtons) return;
-		const selection = window.getSelection();
-		const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+	const updateButtonPosition = (event: any) => {
+		const buttonsContainerElement = document.getElementById(`floating-buttons-${id}`);
 		if (
-			!selection ||
-			!range ||
-			!selection.toString().trim() ||
-			!contentContainerElement?.contains(range.startContainer) ||
-			!contentContainerElement.contains(range.endContainer)
+			!contentContainerElement?.contains(event.target) &&
+			!buttonsContainerElement?.contains(event.target)
 		) {
 			closeFloatingButtons();
 			return;
 		}
-		floatingButtonsElement?.closeHandler();
-		selectedText = selection.toString();
-		floatingButtonsRange = range.cloneRange();
-		commentSelection = $config?.features?.enable_comments && $user ? selectedComment() : null;
-	};
 
-	/** @param {Event} event */
-	const toolbarInteractionHandler = (event) => {
-		if (!(event.target instanceof Node)) return;
-		const toolbar = document.getElementById(`floating-buttons-${id}`);
-		// Keep the snapshot while a touch focuses an action or its question input.
-		usingFloatingButtons = !!toolbar?.contains(event.target);
-		if (!usingFloatingButtons && !contentContainerElement?.contains(event.target)) {
-			closeFloatingButtons();
-		}
+		setTimeout(async () => {
+			await tick();
+
+			if (!contentContainerElement?.contains(event.target)) return;
+
+			let selection = window.getSelection();
+
+			if (selection.toString().trim().length > 0) {
+				const range = selection.getRangeAt(0);
+				const rect = range.getBoundingClientRect();
+
+				const parentRect = contentContainerElement.getBoundingClientRect();
+
+				// Adjust based on parent rect
+				const top = rect.bottom - parentRect.top;
+				const left = rect.left - parentRect.left;
+
+				if (buttonsContainerElement) {
+					buttonsContainerElement.style.display = 'block';
+
+					// Calculate space available on the right
+					const spaceOnRight = parentRect.width - left;
+					let halfScreenWidth = $mobile ? window.innerWidth / 2 : window.innerWidth / 3;
+
+					if (spaceOnRight < halfScreenWidth) {
+						const right = parentRect.right - rect.right;
+						buttonsContainerElement.style.right = `${right}px`;
+						buttonsContainerElement.style.left = 'auto'; // Reset left
+					} else {
+						// Enough space, position using 'left'
+						buttonsContainerElement.style.left = `${left}px`;
+						buttonsContainerElement.style.right = 'auto'; // Reset right
+					}
+					buttonsContainerElement.style.top = `${top + 5}px`; // +5 to add some spacing
+				}
+			} else {
+				closeFloatingButtons();
+			}
+		}, 0);
 	};
 
 	const closeFloatingButtons = () => {
-		commentSelection = null;
-		floatingButtonsRange = null;
-		selectedText = '';
+		const buttonsContainerElement = document.getElementById(`floating-buttons-${id}`);
+		if (buttonsContainerElement) {
+			buttonsContainerElement.style.display = 'none';
+		}
 
 		if (floatingButtonsElement) {
-			// check if closeHandler is defined
-
-			if (typeof floatingButtonsElement?.closeHandler === 'function') {
-				// call the closeHandler function
-				floatingButtonsElement?.closeHandler();
-			}
+			floatingButtonsElement.closeHandler();
 		}
 	};
 
-	const keydownHandler = (e) => {
+	const keydownHandler = (e: any) => {
 		if (e.key === 'Escape') {
 			closeFloatingButtons();
 		}
 	};
 
-	// Reactive listener attachment: re-attaches when floatingButtons
-	// transitions from false → true (e.g. when message.done flips).
-	let listenersAttached = false;
+	const getSourceIds = (sourceList: any[] = []) => {
+		return sourceList.reduce((acc: any[], s: any) => {
+			let ids: any[] = [];
+			s.document.forEach((document: any, index: any) => {
+				const metadata = s.metadata?.[index];
+				const id = metadata?.source ?? 'N/A';
 
-	function attachListeners() {
-		if (!listenersAttached && contentContainerElement) {
-			document.addEventListener('selectionchange', updateSelection);
-			document.addEventListener('pointerdown', toolbarInteractionHandler, true);
-			document.addEventListener('focusin', toolbarInteractionHandler, true);
+				if (metadata?.name) {
+					ids.push(metadata.name);
+					return ids;
+				}
+
+				if (id.startsWith('http://') || id.startsWith('https://')) {
+					ids.push(id);
+				} else {
+					ids.push(s?.source?.name ?? id);
+				}
+
+				return ids;
+			});
+
+			acc = [...acc, ...ids];
+			return acc.filter((item, index) => acc.indexOf(item) === index);
+		}, []);
+	};
+
+	const handleAddMessages = ({ modelId, parentId, messages }: any) => {
+		onAddMessages({ modelId, parentId, messages });
+		closeFloatingButtons();
+	};
+
+	onMount(() => {
+		if (floatingButtons) {
+			contentContainerElement?.addEventListener('mouseup', updateButtonPosition);
+			document.addEventListener('mouseup', updateButtonPosition);
 			document.addEventListener('keydown', keydownHandler);
-			listenersAttached = true;
 		}
-	}
-
-	function detachListeners() {
-		if (listenersAttached) {
-			document.removeEventListener('selectionchange', updateSelection);
-			document.removeEventListener('pointerdown', toolbarInteractionHandler, true);
-			document.removeEventListener('focusin', toolbarInteractionHandler, true);
-			document.removeEventListener('keydown', keydownHandler);
-			listenersAttached = false;
-		}
-	}
-
-	$: if (floatingButtons && contentContainerElement) {
-		attachListeners();
-	} else {
-		detachListeners();
-	}
+	});
 
 	onDestroy(() => {
-		detachListeners();
+		if (floatingButtons) {
+			contentContainerElement?.removeEventListener('mouseup', updateButtonPosition);
+			document.removeEventListener('mouseup', updateButtonPosition);
+			document.removeEventListener('keydown', keydownHandler);
+		}
 	});
 </script>
 
-<div bind:this={contentContainerElement}>
-	{#if output?.length}
-		<StructuredOutputRenderer
-			commentToolbarId={floatingButtons ? `floating-buttons-${id}` : undefined}
-			{id}
-			{chatId}
-			{messageId}
-			{output}
-			{model}
-			{save}
-			{preview}
-			{compactPreview}
-			{done}
-			{allowEmbeds}
-			{allowToolApproval}
-			{editCodeBlock}
-			{topPadding}
-			{sourceIds}
-			renderMarkdown={$settings?.renderMarkdownInAssistantMessages ?? true}
-			{formatMessageContent}
-			{onSourceClick}
-			{onTaskClick}
-			{onToolCallResolved}
-			{onSave}
-			onUpdate={markdownUpdateHandler}
-			onPreview={previewHandler}
-		/>
-	{:else if $settings?.renderMarkdownInAssistantMessages ?? true}
-		<div
-			class="markdown-prose"
-			use:commentSurface={{
-				resource_type: 'chat',
-				resource_id: chatId,
-				target_type: 'chat_message',
-				target_id: messageId,
-				surface_id: 'content',
-				content_hash: contentHash(content ?? ''),
-				enabled: done && !compactPreview && !!chatId,
-				toolbar_id: floatingButtons ? `floating-buttons-${id}` : undefined
-			}}
-		>
-			<Markdown
-				{id}
-				{chatId}
-				{messageId}
-				content={formatMessageContent(content)}
-				{model}
-				{save}
-				{preview}
-				{compactPreview}
-				{done}
-				{allowEmbeds}
-				{editCodeBlock}
-				{topPadding}
-				{sourceIds}
-				{onSourceClick}
-				{onTaskClick}
-				{onToolCallResolved}
-				{onSave}
-				onUpdate={markdownUpdateHandler}
-				onPreview={previewHandler}
-			/>
-		</div>
-	{:else}
-		{@const extracted = extractDetailsBlocks(content)}
+<div bind:this={contentContainerElement} lang={language} data-response-content>
+	<Markdown
+		{id}
+		{content}
+		{model}
+		{save}
+		inChatMessage
+		sourceIds={getSourceIds(sources ?? [])}
+		{onSourceClick}
+		on:update={(e) => {
+			dispatch('update', e.detail);
+		}}
+		on:code={(e) => {
+			const { lang, code } = e.detail;
 
-		{#if extracted.detailsContent}
-			<!-- Render structural blocks (tool calls, reasoning, etc.) through Markdown -->
-			<div class="markdown-prose">
-				<Markdown
-					{id}
-					{chatId}
-					{messageId}
-					content={extracted.detailsContent}
-					{save}
-					{preview}
-					{compactPreview}
-					{done}
-					{allowEmbeds}
-					{onToolCallResolved}
-				/>
-			</div>
-		{/if}
-		{#if extracted.plainContent}
-			<div
-				class="whitespace-pre-wrap text-[0.90625rem]"
-				use:commentSurface={{
-					resource_type: 'chat',
-					resource_id: chatId,
-					target_type: 'chat_message',
-					target_id: messageId,
-					surface_id: 'content',
-					content_hash: contentHash(content ?? ''),
-					enabled: done && !compactPreview && !!chatId,
-					toolbar_id: floatingButtons ? `floating-buttons-${id}` : undefined
-				}}
-			>
-				{extracted.plainContent}
-			</div>
-		{/if}
-	{/if}
+			if (
+				(['html', 'svg'].includes(lang) || (lang === 'xml' && code.includes('svg'))) &&
+				!$mobile &&
+				$chatId
+			) {
+				showArtifacts.set(true);
+				showControls.set(true);
+			}
+		}}
+	/>
 </div>
 
-{#if floatingButtons}
+{#if floatingButtons && model}
 	<FloatingButtons
 		bind:this={floatingButtonsElement}
-		range={floatingButtonsRange}
-		{selectedText}
 		{id}
-		actions={$settings?.floatingActionButtons ?? []}
-		onComment={commentSelection
-			? () => {
-					if (!commentSelection) return;
-					commentSelectionDraft.set(commentSelection);
-					window.getSelection()?.removeAllRanges();
-					closeFloatingButtons();
-				}
-			: null}
-		onSetInputText={(text) => {
-			onSetInputText(text);
-			closeFloatingButtons();
-		}}
+		model={model?.id}
+		messages={createMessagesList(history, id)}
+		onAdd={handleAddMessages}
 	/>
 {/if}

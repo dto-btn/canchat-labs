@@ -1,68 +1,90 @@
-<script context="module" lang="ts">
-	/**
-	 * At most one user profile preview may be open across all ProfilePreview
-	 * instances. bits-ui's safe-polygon close only re-evaluates on pointermove,
-	 * so a preview can be left open when the pointer stops on a neighboring
-	 * row while still inside the previous row's grace area; opening a preview
-	 * therefore force-closes whichever one is still up.
-	 */
-	let closeActiveProfilePreview: (() => void) | null = null;
-</script>
-
 <script lang="ts">
-	import { LinkPreview } from 'bits-ui';
-	import { getContext, onDestroy } from 'svelte';
-	import { user as sessionUser } from '$lib/stores';
+	import { DropdownMenu } from 'bits-ui';
+	import { createEventDispatcher } from 'svelte';
 
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
-	import UserStatusLinkPreview from './UserStatusLinkPreview.svelte';
+	import { flyAndScale } from '$lib/utils/transitions';
+	import { WEBUI_BASE_URL } from '$lib/constants';
+	import { activeUserIds } from '$lib/stores';
+	import { getI18n } from '$lib/utils/context';
 
-	export let user: { id?: string | null; name?: string | null } | null = null;
+	const i18n = getI18n();
 
-	export let className = '';
-	export let align = 'center';
 	export let side = 'right';
-	export let sideOffset = 8;
+	export let align = 'top';
 
-	export let openPreview = false;
+	export let user: any = null;
+	let show = false;
 
-	const closeProfilePreview = () => {
-		if (openPreview) {
-			openPreview = false;
-		}
-	};
-
-	$: if (openPreview && closeActiveProfilePreview !== closeProfilePreview) {
-		closeActiveProfilePreview?.();
-		closeActiveProfilePreview = closeProfilePreview;
-	}
-
-	onDestroy(() => {
-		if (closeActiveProfilePreview === closeProfilePreview) {
-			closeActiveProfilePreview = null;
-		}
-	});
+	const dispatch = createEventDispatcher();
 </script>
 
-{#if user?.id && $sessionUser}
-	<LinkPreview.Root openDelay={0} closeDelay={200} bind:open={openPreview}>
-		<LinkPreview.Trigger
-			class="flex shrink-0 items-center cursor-pointer no-underline! font-normal! {className}"
-		>
-			{#snippet child({ props })}
-				<button
-					{...props}
-					type="button"
-					aria-label={user.name || $i18n.t('User')}
-					onclick={() => (openPreview = !openPreview)}
-				>
-					<slot />
-				</button>
-			{/snippet}
-		</LinkPreview.Trigger>
+<DropdownMenu.Root
+	bind:open={show}
+	closeFocus={false}
+	onOpenChange={(state) => {
+		dispatch('change', state);
+	}}
+	typeahead={false}
+>
+	<DropdownMenu.Trigger
+		aria-label={$i18n.t('View profile for {{name}}', { name: user?.name ?? $i18n.t('User') })}
+	>
+		<slot />
+	</DropdownMenu.Trigger>
 
-		<UserStatusLinkPreview id={user.id} {openPreview} {side} {align} {sideOffset} />
-	</LinkPreview.Root>
-{:else}
-	<slot />
-{/if}
+	<slot name="content">
+		<DropdownMenu.Content
+			class="max-w-full w-[240px] rounded-lg z-[9999] bg-white dark:bg-black dark:text-white shadow-lg"
+			sideOffset={8}
+			{side}
+			{align}
+			transition={flyAndScale}
+		>
+			{#if user}
+				<div class=" flex flex-col gap-2 w-full rounded-lg">
+					<div class="py-8 relative bg-gray-900 rounded-t-lg">
+						<img
+							crossorigin="anonymous"
+							src={user?.profile_image_url ?? `${WEBUI_BASE_URL}/static/favicon.png`}
+							class=" absolute -bottom-5 left-3 size-12 ml-0.5 object-cover rounded-full -translate-y-[1px]"
+							alt=""
+						/>
+					</div>
+
+					<div class=" flex flex-col pt-4 pb-2.5 px-4">
+						<div class=" -mb-1">
+							<span class="font-medium text-sm line-clamp-1"> {user.name} </span>
+						</div>
+
+						<div class=" flex items-center gap-2">
+							{#if $activeUserIds.includes(user.id)}
+								<div>
+									<span class="relative flex size-2">
+										<span
+											class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"
+										/>
+										<span class="relative inline-flex rounded-full size-2 bg-green-500" />
+									</span>
+								</div>
+
+								<div class=" -translate-y-[1px]">
+									<span class="text-xs"> Active </span>
+								</div>
+							{:else}
+								<div>
+									<span class="relative flex size-2">
+										<span class="relative inline-flex rounded-full size-2 bg-gray-500" />
+									</span>
+								</div>
+
+								<div class=" -translate-y-[1px]">
+									<span class="text-xs"> Away </span>
+								</div>
+							{/if}
+						</div>
+					</div>
+				</div>
+			{/if}
+		</DropdownMenu.Content>
+	</slot>
+</DropdownMenu.Root>

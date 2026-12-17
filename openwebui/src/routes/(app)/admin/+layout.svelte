@@ -1,117 +1,119 @@
 <script lang="ts">
-	import { onMount, getContext } from 'svelte';
+	import { getI18n } from '$lib/utils/context';
+	import { getSectionHeading } from '$lib/utils/routeHeading';
+
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 
-	import { WEBUI_NAME, config, mobile, showSettings, showSidebar, user } from '$lib/stores';
+	import { WEBUI_NAME, showSidebar, user } from '$lib/stores';
+	import { authBootstrapReady } from '$lib/stores/auth';
+	import MenuLines from '$lib/components/icons/MenuLines.svelte';
 	import { page } from '$app/stores';
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import NavbarExtras from '$lib/components/common/NavbarExtras.svelte';
+	import { internalRoute, localizedRoute, sectionCurrent } from '$lib/utils/localizedRoutes';
 
-	import Sidebar from '$lib/components/icons/Sidebar.svelte';
-
-	const i18n = getContext('i18n');
-
+	const i18n = getI18n();
 	let loaded = false;
+	$: currentPath = internalRoute($page.url.pathname) ?? $page.url.pathname;
+	$: layoutTitle = $i18n.t('Admin Panel');
+	$: heading = getSectionHeading(
+		currentPath,
+		$i18n.t.bind($i18n),
+		{
+			users: () => $i18n.t('Users & Access'),
+			evaluations: () => $i18n.t('Evaluations'),
+			functions: () => $i18n.t('Functions'),
+			settings: () => $i18n.t('Settings')
+		},
+		layoutTitle
+	);
+	$: sections = [
+		{ path: '/admin/users', label: $i18n.t('Users & Access') },
+		{ path: '/admin/evaluations', label: $i18n.t('Evaluations') },
+		{ path: '/admin/functions', label: $i18n.t('Functions') },
+		{ path: '/admin/settings', label: $i18n.t('Settings') }
+	];
+
+	const waitForAuthBootstrap = async () => {
+		if ($authBootstrapReady) {
+			return;
+		}
+
+		await new Promise<void>((resolve) => {
+			const unsubscribe = authBootstrapReady.subscribe((ready) => {
+				if (!ready) {
+					return;
+				}
+
+				unsubscribe();
+				resolve();
+			});
+		});
+	};
 
 	onMount(async () => {
+		await waitForAuthBootstrap();
+
 		if ($user?.role !== 'admin') {
-			await goto('/', { replaceState: true });
-		} else if (
-			!$config?.features?.enable_functions &&
-			$page.url.pathname.includes('/admin/functions')
-		) {
-			await goto('/admin', { replaceState: true });
+			await goto('/');
 		}
 		loaded = true;
 	});
 </script>
 
 <svelte:head>
-	<!-- LICENSE covers this Open WebUI browser-title identifier.
-	Do not alter, remove, obscure, or replace it except as LICENSE permits:
-	https://docs.openwebui.com/license. -->
 	<title>
-		{$i18n.t('Admin Panel')} / {$WEBUI_NAME}
+		{heading === layoutTitle ? heading : `${heading} - ${layoutTitle}`} | {$WEBUI_NAME}
 	</title>
 </svelte:head>
 
 {#if loaded}
 	<div
-		class=" flex flex-col h-screen max-h-[100dvh] flex-1 min-w-0 transition-width duration-200 ease-in-out {$showSidebar
-			? 'md:max-w-[calc(100%-var(--sidebar-width))]'
-			: 'md:max-w-[calc(100%-42px)]'}  w-full max-w-full"
+		class=" flex flex-col w-full min-h-screen max-h-screen transition-width duration-200 ease-in-out {$showSidebar
+			? 'md:max-w-[calc(100%-260px)]'
+			: ''} max-w-full"
 	>
-		<nav class="pb-1 px-1.5 pt-1.5 md:px-2.5 md:pt-2 drag-region select-none">
-			<div class=" flex items-center gap-0.5 md:gap-1">
-				{#if $mobile}
-					<div class="{$showSidebar ? 'md:hidden' : ''} self-center flex flex-none items-center">
-						<Tooltip
-							content={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}
-							interactive={true}
-						>
-							<button
-								id="sidebar-toggle-button"
-								class=" cursor-pointer flex rounded-lg hover:bg-base-100 dark:hover:bg-base-850 transition cursor-"
-								aria-label={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}
-								on:click={() => {
-									showSidebar.set(!$showSidebar);
-								}}
-							>
-								<div class=" self-center p-1.5">
-									<Sidebar className="size-4" />
-								</div>
-							</button>
-						</Tooltip>
-					</div>
-				{/if}
-
-				<div class="flex w-full items-center">
-					<div
-						class="flex min-w-0 mr-1.5 items-center gap-0.5 md:gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-normal bg-transparent py-1 touch-auto pointer-events-auto"
+		<nav aria-label={$i18n.t('Admin Panel')} class="px-2.5 pt-1 pb-2 backdrop-blur-xl drag-region">
+			<div class=" flex items-center gap-1">
+				<div class="{$showSidebar ? 'md:hidden' : ''} flex flex-none items-center self-end">
+					<button
+						id="sidebar-toggle-button"
+						class="cursor-pointer p-1.5 flex rounded-xl hover:bg-gray-100 dark:hover:bg-gray-850 transition"
+						on:click={() => {
+							showSidebar.set(!$showSidebar);
+						}}
+						aria-label="Toggle Sidebar"
 					>
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/users')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin">{$i18n.t('Users')}</a
-						>
+						<div class=" m-auto self-center">
+							<MenuLines />
+						</div>
+					</button>
+				</div>
 
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/evaluations')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin/evaluations">{$i18n.t('Evaluations')}</a
-						>
-
-						{#if $config?.features?.enable_functions}
+				<div class=" flex w-full">
+					<div
+						class="flex gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-medium rounded-full bg-transparent pt-1"
+					>
+						{#each sections as section (section.path)}
+							{@const current = sectionCurrent(currentPath, section.path)}
 							<a
-								draggable="false"
-								class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/functions')
-									? ''
-									: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-								href="/admin/functions">{$i18n.t('Functions')}</a
+								aria-current={current}
+								class="min-w-fit rounded-full p-1.5 {current
+									? 'underline underline-offset-4'
+									: 'text-[#717171] dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition"
+								href={localizedRoute(section.path, $i18n.language)}>{section.label}</a
 							>
-						{/if}
-
-						<a
-							draggable="false"
-							class="min-w-fit px-1 text-sm {$page.url.pathname.includes('/admin/settings')
-								? ''
-								: 'text-base-300 dark:text-base-600 hover:text-base-700 dark:hover:text-base-0'} transition select-none"
-							href="/admin/settings"
-							on:click={(event) => {
-								event.preventDefault();
-								showSettings.set('admin:general');
-							}}>{$i18n.t('Settings')}</a
-						>
+						{/each}
 					</div>
 				</div>
+
+				<NavbarExtras />
 			</div>
 		</nav>
 
-		<div class="  pb-1 flex-1 min-w-0 max-h-full overflow-y-auto overflow-x-hidden">
+		<main class=" pb-1 px-[16px] flex-1 max-h-full overflow-y-auto">
+			<h1 class="sr-only">{heading}</h1>
 			<slot />
-		</div>
+		</main>
 	</div>
 {/if}

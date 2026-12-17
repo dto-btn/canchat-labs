@@ -1,52 +1,48 @@
 <script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
 	import Fuse from 'fuse.js';
 
-	import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-	import { tick, getContext } from 'svelte';
+	import { createEventDispatcher, onMount } from 'svelte';
+	import { tick } from 'svelte';
 
-	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	import {
-		resolveLocalizedModelDescription,
-		resolveLocalizedModelName
-	} from '$lib/utils/localizedContent';
-	import { getChatContext } from '$lib/components/chat/context';
+	import { models } from '$lib/stores';
 
-	const { models } = getChatContext();
+	const i18n = getI18n();
 
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const dispatch = createEventDispatcher();
 
-	export let query = '';
-	export let onSelect = (e) => {};
+	export let command = '';
 
 	let selectedIdx = 0;
-	export let filteredItems = [];
+	let filteredItems: any[] = [];
 
-	$: fuse = new Fuse(
-		($models ?? [])
+	let fuse = new Fuse(
+		$models
 			.filter((model) => !model?.info?.meta?.hidden)
 			.map((model) => {
 				const _item = {
 					...model,
-					modelName: resolveLocalizedModelName(model, $i18n.language),
-					tags: model?.info?.meta?.tags?.map((tag) => tag.name).join(' '),
-					desc: resolveLocalizedModelDescription(model, $i18n.language)
+					modelName: model?.name,
+					tags: model?.info?.meta?.tags?.map((tag: any) => tag.name).join(' '),
+					tags_fr: model?.info?.meta?.tags_fr?.map((tag: any) => tag.name).join(' '),
+					desc: model?.info?.meta?.description
 				};
 				return _item;
 			}),
 		{
-			keys: ['value', 'tags', 'modelName'],
-			threshold: 0.5
+			keys: ['value', 'tags', 'tags_fr', 'modelName'],
+			threshold: 0.3
 		}
 	);
 
-	$: filteredItems = query
-		? fuse.search(query).map((e) => {
+	$: filteredItems = command.slice(1)
+		? fuse.search(command).map((e) => {
 				return e.item;
 			})
-		: ($models ?? []).filter((model) => !model?.info?.meta?.hidden);
+		: $models.filter((model) => !model?.info?.meta?.hidden);
 
-	$: if (query) {
+	$: if (command) {
 		selectedIdx = 0;
 	}
 
@@ -58,53 +54,56 @@
 		selectedIdx = Math.min(selectedIdx + 1, filteredItems.length - 1);
 	};
 
-	export const select = async () => {
-		const model = filteredItems[selectedIdx];
-		if (model) {
-			onSelect({ type: 'model', data: model });
-		}
+	const confirmSelect = async (model: any) => {
+		command = '';
+		dispatch('select', model);
 	};
+
+	onMount(async () => {
+		await tick();
+		const chatInputElement = document.getElementById('chat-input');
+		await tick();
+		chatInputElement?.focus();
+		await tick();
+	});
 </script>
 
-<div class="px-2 py-1 text-[0.6875rem] text-base-500 dark:text-base-400">
-	{$i18n.t('Models')}
-</div>
-
 {#if filteredItems.length > 0}
-	{#each filteredItems as model, modelIdx}
-		<Tooltip content={model.id} placement="top-start">
-			<button
-				class="flex h-[1.6875rem] w-full items-center rounded-xl px-2 text-left text-[0.8125rem] hover:bg-base-50/40 dark:hover:bg-base-800/40 {modelIdx ===
-				selectedIdx
-					? 'bg-base-50/40 dark:bg-base-800/40 selected-command-option-button'
-					: ''}"
-				type="button"
-				on:click={() => {
-					onSelect({ type: 'model', data: model });
-				}}
-				on:mousemove={() => {
-					selectedIdx = modelIdx;
-				}}
-				on:focus={() => {}}
-				data-selected={modelIdx === selectedIdx}
+	<div
+		id="commands-container"
+		class="px-2 mb-2 text-left w-full absolute bottom-0 left-0 right-0 z-10"
+	>
+		<div class="flex w-full rounded-xl border border-gray-50 dark:border-gray-850">
+			<div
+				class="max-h-60 flex flex-col w-full rounded-xl bg-white dark:bg-gray-900 dark:text-gray-100"
 			>
-				<div class="flex min-w-0 items-center text-base-1000 dark:text-base-100">
-					<img
-						src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${model.id}&lang=${$i18n.language}&v=${model.info?.updated_at}`}
-						alt={resolveLocalizedModelName(model, $i18n.language) ?? model.id}
-						class="mr-2 size-4.5 rounded-full object-cover"
-						on:error={(e) => {
-							// LICENSE covers this Open WebUI fallback logo.
-							// Do not alter, remove, obscure, or replace it except as LICENSE permits:
-							// https://docs.openwebui.com/license.
-							e.currentTarget.src = '/favicon.png';
-						}}
-					/>
-					<div class="min-w-0 truncate">
-						{resolveLocalizedModelName(model, $i18n.language)}
-					</div>
+				<div class="m-1 overflow-y-auto p-1 rounded-r-lg space-y-0.5 scrollbar-hidden">
+					{#each filteredItems as model, modelIdx}
+						<button
+							class="px-3 py-1.5 rounded-xl w-full text-left {modelIdx === selectedIdx
+								? 'bg-gray-50 dark:bg-gray-850 selected-command-option-button'
+								: ''}"
+							type="button"
+							on:click={() => {
+								confirmSelect(model);
+							}}
+							on:mousemove={() => {
+								selectedIdx = modelIdx;
+							}}
+							on:focus={() => {}}
+						>
+							<div class="flex font-medium text-black dark:text-gray-100 line-clamp-1">
+								<img
+									src={model?.info?.meta?.profile_image_url ?? '/static/favicon.png'}
+									alt=""
+									class="rounded-full size-6 items-center mr-2"
+								/>
+								{model.name}
+							</div>
+						</button>
+					{/each}
 				</div>
-			</button>
-		</Tooltip>
-	{/each}
+			</div>
+		</div>
+	</div>
 {/if}

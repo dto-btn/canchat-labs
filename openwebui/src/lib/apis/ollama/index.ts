@@ -1,7 +1,15 @@
 import { OLLAMA_API_BASE_URL } from '$lib/constants';
+import i18next from 'i18next';
 
-export const verifyOllamaConnection = async (token: string = '', connection: dict = {}) => {
-	let error = null;
+const getFetchErrorMessage = (err: any) =>
+	err?.message === 'Failed to fetch' ? i18next.t('Failed to fetch') : err?.message;
+
+export const verifyOllamaConnection = async (
+	token: string = '',
+	url: string = '',
+	key: string = ''
+) => {
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/verify`, {
 		method: 'POST',
@@ -11,7 +19,8 @@ export const verifyOllamaConnection = async (token: string = '', connection: dic
 			'Content-Type': 'application/json'
 		},
 		body: JSON.stringify({
-			...connection
+			url,
+			key
 		})
 	})
 		.then(async (res) => {
@@ -19,7 +28,7 @@ export const verifyOllamaConnection = async (token: string = '', connection: dic
 			return res.json();
 		})
 		.catch((err) => {
-			error = `Ollama: ${err?.error?.message ?? 'Network Problem'}`;
+			error = `Ollama: ${err?.detail ?? err?.error?.message ?? getFetchErrorMessage(err) ?? i18next.t('Ollama connection check failed. Please try again.')}`;
 			return [];
 		});
 
@@ -31,7 +40,7 @@ export const verifyOllamaConnection = async (token: string = '', connection: dic
 };
 
 export const getOllamaConfig = async (token: string = '') => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/config`, {
 		method: 'GET',
@@ -46,7 +55,7 @@ export const getOllamaConfig = async (token: string = '') => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			if ('detail' in err) {
 				error = err.detail;
 			} else {
@@ -69,7 +78,7 @@ type OllamaConfig = {
 };
 
 export const updateOllamaConfig = async (token: string = '', config: OllamaConfig) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/config/update`, {
 		method: 'POST',
@@ -87,7 +96,7 @@ export const updateOllamaConfig = async (token: string = '', config: OllamaConfi
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			if ('detail' in err) {
 				error = err.detail;
 			} else {
@@ -104,7 +113,7 @@ export const updateOllamaConfig = async (token: string = '', config: OllamaConfi
 };
 
 export const getOllamaUrls = async (token: string = '') => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/urls`, {
 		method: 'GET',
@@ -119,7 +128,42 @@ export const getOllamaUrls = async (token: string = '') => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
+			if ('detail' in err) {
+				error = err.detail;
+			} else {
+				error = 'Server connection failed';
+			}
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res.OLLAMA_BASE_URLS;
+};
+
+export const updateOllamaUrls = async (token: string = '', urls: string[]) => {
+	let error: any = null;
+
+	const res = await fetch(`${OLLAMA_API_BASE_URL}/urls/update`, {
+		method: 'POST',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			...(token && { authorization: `Bearer ${token}` })
+		},
+		body: JSON.stringify({
+			urls: urls
+		})
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.log(err);
 			if ('detail' in err) {
 				error = err.detail;
 			} else {
@@ -136,7 +180,7 @@ export const getOllamaUrls = async (token: string = '') => {
 };
 
 export const getOllamaVersion = async (token: string, urlIdx?: number) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/version${urlIdx ? `/${urlIdx}` : ''}`, {
 		method: 'GET',
@@ -151,7 +195,7 @@ export const getOllamaVersion = async (token: string, urlIdx?: number) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			if ('detail' in err) {
 				error = err.detail;
 			} else {
@@ -168,7 +212,7 @@ export const getOllamaVersion = async (token: string, urlIdx?: number) => {
 };
 
 export const getOllamaModels = async (token: string = '', urlIdx: null | number = null) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/tags${urlIdx !== null ? `/${urlIdx}` : ''}`, {
 		method: 'GET',
@@ -183,7 +227,7 @@ export const getOllamaModels = async (token: string = '', urlIdx: null | number 
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			if ('detail' in err) {
 				error = err.detail;
 			} else {
@@ -197,14 +241,14 @@ export const getOllamaModels = async (token: string = '', urlIdx: null | number 
 	}
 
 	return (res?.models ?? [])
-		.map((model) => ({ id: model.model, name: model.name ?? model.model, ...model }))
-		.sort((a, b) => {
-			return (a?.name ?? a?.id ?? '').localeCompare(b?.name ?? b?.id ?? '');
+		.map((model: any) => ({ id: model.model, name: model.name ?? model.model, ...model }))
+		.sort((a: any, b: any) => {
+			return a.name.localeCompare(b.name);
 		});
 };
 
 export const generatePrompt = async (token: string = '', model: string, conversation: string) => {
-	let error = null;
+	let error: any = null;
 
 	if (conversation === '') {
 		conversation = '[no existing conversation]';
@@ -228,7 +272,7 @@ export const generatePrompt = async (token: string = '', model: string, conversa
 			`
 		})
 	}).catch((err) => {
-		console.error(err);
+		console.log(err);
 		if ('detail' in err) {
 			error = err.detail;
 		}
@@ -243,7 +287,7 @@ export const generatePrompt = async (token: string = '', model: string, conversa
 };
 
 export const generateEmbeddings = async (token: string = '', model: string, text: string) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/embeddings`, {
 		method: 'POST',
@@ -269,7 +313,7 @@ export const generateEmbeddings = async (token: string = '', model: string, text
 };
 
 export const generateTextCompletion = async (token: string = '', model: string, text: string) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/generate`, {
 		method: 'POST',
@@ -297,7 +341,7 @@ export const generateTextCompletion = async (token: string = '', model: string, 
 
 export const generateChatCompletion = async (token: string = '', body: object) => {
 	const controller = new AbortController();
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/chat`, {
 		signal: controller.signal,
@@ -320,33 +364,8 @@ export const generateChatCompletion = async (token: string = '', body: object) =
 	return [res, controller];
 };
 
-export const unloadModel = async (token: string, tagName: string) => {
-	let error = null;
-
-	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/unload`, {
-		method: 'POST',
-		headers: {
-			Accept: 'application/json',
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			model: tagName
-		})
-	}).catch((err) => {
-		error = err;
-		return null;
-	});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
 export const createModel = async (token: string, payload: object, urlIdx: string | null = null) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(
 		`${OLLAMA_API_BASE_URL}/api/create${urlIdx !== null ? `/${urlIdx}` : ''}`,
@@ -372,7 +391,7 @@ export const createModel = async (token: string, payload: object, urlIdx: string
 };
 
 export const deleteModel = async (token: string, tagName: string, urlIdx: string | null = null) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(
 		`${OLLAMA_API_BASE_URL}/api/delete${urlIdx !== null ? `/${urlIdx}` : ''}`,
@@ -384,7 +403,7 @@ export const deleteModel = async (token: string, tagName: string, urlIdx: string
 				Authorization: `Bearer ${token}`
 			},
 			body: JSON.stringify({
-				model: tagName
+				name: tagName
 			})
 		}
 	)
@@ -393,11 +412,11 @@ export const deleteModel = async (token: string, tagName: string, urlIdx: string
 			return res.json();
 		})
 		.then((json) => {
-			console.debug(json);
+			console.log(json);
 			return true;
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err;
 
 			if ('detail' in err) {
@@ -415,7 +434,7 @@ export const deleteModel = async (token: string, tagName: string, urlIdx: string
 };
 
 export const pullModel = async (token: string, tagName: string, urlIdx: number | null = null) => {
-	let error = null;
+	let error: any = null;
 	const controller = new AbortController();
 
 	const res = await fetch(`${OLLAMA_API_BASE_URL}/api/pull${urlIdx !== null ? `/${urlIdx}` : ''}`, {
@@ -430,7 +449,7 @@ export const pullModel = async (token: string, tagName: string, urlIdx: number |
 			name: tagName
 		})
 	}).catch((err) => {
-		console.error(err);
+		console.log(err);
 		error = err;
 
 		if ('detail' in err) {
@@ -450,7 +469,7 @@ export const downloadModel = async (
 	download_url: string,
 	urlIdx: string | null = null
 ) => {
-	let error = null;
+	let error: any = null;
 
 	const res = await fetch(
 		`${OLLAMA_API_BASE_URL}/models/download${urlIdx !== null ? `/${urlIdx}` : ''}`,
@@ -466,7 +485,7 @@ export const downloadModel = async (
 			})
 		}
 	).catch((err) => {
-		console.error(err);
+		console.log(err);
 		error = err;
 
 		if ('detail' in err) {
@@ -482,7 +501,7 @@ export const downloadModel = async (
 };
 
 export const uploadModel = async (token: string, file: File, urlIdx: string | null = null) => {
-	let error = null;
+	let error: any = null;
 
 	const formData = new FormData();
 	formData.append('file', file);
@@ -497,7 +516,7 @@ export const uploadModel = async (token: string, file: File, urlIdx: string | nu
 			body: formData
 		}
 	).catch((err) => {
-		console.error(err);
+		console.log(err);
 		error = err;
 
 		if ('detail' in err) {
@@ -511,3 +530,16 @@ export const uploadModel = async (token: string, file: File, urlIdx: string | nu
 	}
 	return res;
 };
+
+// export const pullModel = async (token: string, tagName: string) => {
+// 	return await fetch(`${OLLAMA_API_BASE_URL}/pull`, {
+// 		method: 'POST',
+// 		headers: {
+// 			'Content-Type': 'text/event-stream',
+// 			Authorization: `Bearer ${token}`
+// 		},
+// 		body: JSON.stringify({
+// 			name: tagName
+// 		})
+// 	});
+// };

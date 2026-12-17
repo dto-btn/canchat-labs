@@ -1,78 +1,125 @@
-# syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 # Initialize device type args
 # use build args in the docker build command with --build-arg="BUILDARG=true"
 ARG USE_CUDA=false
 ARG USE_OLLAMA=false
-ARG USE_SLIM=false
-ARG USE_PERMISSION_HARDENING=false
 # Tested with cu117 for CUDA 11 and cu121 for CUDA 12 (default)
-ARG USE_CUDA_VER=cu128
+ARG USE_CUDA_VER=cu121
 # any sentence transformer model; models to use can be found at https://huggingface.co/models?library=sentence-transformers
-# Leaderboard: https://huggingface.co/spaces/mteb/leaderboard 
+# Leaderboard: https://huggingface.co/spaces/mteb/leaderboard
 # for better performance and multilangauge support use "intfloat/multilingual-e5-large" (~2.5GB) or "intfloat/multilingual-e5-base" (~1.5GB)
 # IMPORTANT: If you change the embedding model (sentence-transformers/all-MiniLM-L6-v2) and vice versa, you aren't able to use RAG Chat with your previous documents loaded in the WebUI! You need to re-embed them.
 ARG USE_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 ARG USE_RERANKING_MODEL=""
-ARG USE_AUXILIARY_EMBEDDING_MODEL=TaylorAI/bge-micro-v2
 
 # Tiktoken encoding name; models to use can be found at https://huggingface.co/models?library=tiktoken
 ARG USE_TIKTOKEN_ENCODING_NAME="cl100k_base"
 
 ARG BUILD_HASH=dev-build
-ARG BUILD_CHANNEL=unknown
 # Override at your own risk - non-root configurations are untested
 ARG UID=0
 ARG GID=0
 
 ######## WebUI frontend ########
 FROM --platform=$BUILDPLATFORM node:22-alpine3.20 AS build
+# for local docker test runs, enable alpine below
+# FROM node:22-alpine3.20 AS build
 ARG BUILD_HASH
-ARG BUILD_CHANNEL
-ARG USE_SLIM
-ARG UID
-ARG GID
-
-# Set Node.js options (heap limit Allocation failed - JavaScript heap out of memory)
-# ENV NODE_OPTIONS="--max-old-space-size=4096"
+ARG BUILD_MODE=build
 
 WORKDIR /app
 
-# to store git revision in build
-RUN apk add --no-cache git
-
 COPY package.json package-lock.json ./
-# the frontend build never uses onnxruntime-node's CUDA binaries
-RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --force
+RUN npm ci --onnxruntime-node-install-cuda=skip && npm cache clean --force
 
 COPY . .
 ENV APP_BUILD_HASH=${BUILD_HASH}
-ENV APP_BUILD_CHANNEL=${BUILD_CHANNEL}
-RUN npm run build && \
-    if [ "$USE_SLIM" = "true" ]; then find build -type f -name '*.map' -delete; fi
+RUN npm run ${BUILD_MODE} && \
+    # Cleanup node_modules and other build artifacts to reduce layer size
+    rm -rf node_modules .svelte-kit src static/pyodide package-lock.json
 
-# Prepare backend ownership before the final copy so static assets occupy one layer.
-# Group 0 write access lets arbitrary OpenShift UIDs update these assets at startup.
-RUN chown -R $UID:$GID /app/backend && \
-    chgrp -R 0 /app/backend/open_webui/static && \
-    chmod -R g=u /app/backend/open_webui/static
+######## Model download stage (parallel and cacheable) ########
+FROM python:3.11-slim-bookworm AS models
+
+# Use args for model downloading
+ARG USE_CUDA
+ARG USE_CUDA_VER
+ARG USE_EMBEDDING_MODEL
+ARG USE_RERANKING_MODEL
+
+# Environment variables for model downloads
+ENV USE_CUDA_DOCKER=${USE_CUDA} \
+    USE_CUDA_DOCKER_VER=${USE_CUDA_VER} \
+    USE_EMBEDDING_MODEL_DOCKER=${USE_EMBEDDING_MODEL} \
+    USE_RERANKING_MODEL_DOCKER=${USE_RERANKING_MODEL}
+
+## Model cache directories ##
+# /models mirrors the runtime layout under /app/backend/data/cache so paths line up after COPY.
+# TXTAI_CACHE_DIR must equal HF_HOME: the backend looks up txtai-wikipedia in $TXTAI_CACHE_DIR/hub,
+# which is the HF hub cache where its e5-base encoder and opus-mt also live.
+ENV RAG_EMBEDDING_MODEL="$USE_EMBEDDING_MODEL_DOCKER" \
+    RAG_RERANKING_MODEL="$USE_RERANKING_MODEL_DOCKER" \
+    SENTENCE_TRANSFORMERS_HOME="/models/embedding" \
+    WHISPER_MODEL="base" \
+    WHISPER_MODEL_DIR="/models/whisper" \
+    HF_HOME="/models/huggingface" \
+    TXTAI_WIKIPEDIA_MODEL="neuml/txtai-wikipedia" \
+    TXTAI_CACHE_DIR="/models/huggingface" \
+    TIKTOKEN_ENCODING_NAME="cl100k_base" \
+    TIKTOKEN_CACHE_DIR="/models/tiktoken"
+
+# Install system dependencies for model downloads
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        gcc \
+        python3-dev \
+        curl \
+        libgl1 \
+        libglib2.0-0 \
+        libsndfile1 && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/*
+
+# Create model directories
+RUN mkdir -m=g+rwX -p /models/audio /models/embedding /models/whisper /models/huggingface /models/tiktoken
+
+# Copy only requirements for model downloads
+COPY ./backend/requirements.txt /tmp/requirements.txt
+
+# Install dependencies and download all models in parallel-friendly layers
+RUN pip3 install --no-cache-dir uv && \
+    if [ "$USE_CUDA" = "true" ]; then \
+    pip3 install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/$USE_CUDA_DOCKER_VER; \
+    else \
+    pip3 install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu; \
+    fi && \
+    uv pip install --system --no-cache-dir -r /tmp/requirements.txt && \
+    rm -rf /tmp/requirements.txt /root/.cache /tmp/* /var/tmp/*
+
+# Download models in separate RUN commands for better caching and cleanup
+RUN python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ['RAG_EMBEDDING_MODEL'], device='cpu')" && \
+    python -c "import os; from faster_whisper import WhisperModel; WhisperModel(os.environ['WHISPER_MODEL'], device='cpu', compute_type='int8', download_root=os.environ['WHISPER_MODEL_DIR'])" && \
+    python -c "import os; import tiktoken; tiktoken.get_encoding(os.environ['TIKTOKEN_ENCODING_NAME'])" && \
+    python -c "import os; from txtai.embeddings import Embeddings; e = Embeddings(); e.load(provider='huggingface-hub', container=os.environ['TXTAI_WIKIPEDIA_MODEL'])" && \
+    python -c "from transformers import AutoTokenizer, AutoModel; AutoTokenizer.from_pretrained('Helsinki-NLP/opus-mt-fr-en'); AutoModel.from_pretrained('Helsinki-NLP/opus-mt-fr-en')" && \
+    # Cleanup after model downloads
+    pip3 cache purge && \
+    rm -rf /root/.cache /tmp/* /var/tmp/* && \
+    # Remove build dependencies to reduce size
+    apt-get remove -y gcc python3-dev && \
+    apt-get autoremove -y && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
 ######## WebUI backend ########
-FROM python:3.12-slim-trixie AS base
+FROM python:3.11-slim-bookworm AS base
 
 # Use args
 ARG USE_CUDA
 ARG USE_OLLAMA
 ARG USE_CUDA_VER
-ARG USE_SLIM
-ARG USE_PERMISSION_HARDENING
 ARG USE_EMBEDDING_MODEL
 ARG USE_RERANKING_MODEL
-ARG USE_AUXILIARY_EMBEDDING_MODEL
 ARG UID
 ARG GID
-
-# Python settings
-ENV PYTHONUNBUFFERED=1
 
 ## Basis ##
 ENV ENV=prod \
@@ -80,11 +127,9 @@ ENV ENV=prod \
     # pass build args to the build
     USE_OLLAMA_DOCKER=${USE_OLLAMA} \
     USE_CUDA_DOCKER=${USE_CUDA} \
-    USE_SLIM_DOCKER=${USE_SLIM} \
     USE_CUDA_DOCKER_VER=${USE_CUDA_VER} \
     USE_EMBEDDING_MODEL_DOCKER=${USE_EMBEDDING_MODEL} \
-    USE_RERANKING_MODEL_DOCKER=${USE_RERANKING_MODEL} \
-    USE_AUXILIARY_EMBEDDING_MODEL_DOCKER=${USE_AUXILIARY_EMBEDDING_MODEL}
+    USE_RERANKING_MODEL_DOCKER=${USE_RERANKING_MODEL}
 
 ## Basis URL Config ##
 ENV OLLAMA_BASE_URL="/ollama" \
@@ -100,20 +145,23 @@ ENV OPENAI_API_KEY="" \
 #### Other models #########################################################
 ## whisper TTS model settings ##
 ENV WHISPER_MODEL="base" \
-    WHISPER_MODEL_DIR="/app/backend/data/cache/whisper/models"
+    WHISPER_MODEL_DIR="/app/backend/data/cache/whisper"
 
 ## RAG Embedding model settings ##
 ENV RAG_EMBEDDING_MODEL="$USE_EMBEDDING_MODEL_DOCKER" \
     RAG_RERANKING_MODEL="$USE_RERANKING_MODEL_DOCKER" \
-    AUXILIARY_EMBEDDING_MODEL="$USE_AUXILIARY_EMBEDDING_MODEL_DOCKER" \
-    SENTENCE_TRANSFORMERS_HOME="/app/backend/data/cache/embedding/models"
+    SENTENCE_TRANSFORMERS_HOME="/app/backend/data/cache/embedding"
+
+## Hugging Face hub cache ($HF_HOME/hub): txtai-wikipedia, e5-base, opus-mt-fr-en ##
+ENV HF_HOME="/app/backend/data/cache/huggingface"
+
+## txtai-wikipedia Wiki Grounding settings; TXTAI_CACHE_DIR must equal HF_HOME ##
+ENV TXTAI_WIKIPEDIA_MODEL="neuml/txtai-wikipedia" \
+    TXTAI_CACHE_DIR="/app/backend/data/cache/huggingface"
 
 ## Tiktoken model settings ##
 ENV TIKTOKEN_ENCODING_NAME="cl100k_base" \
     TIKTOKEN_CACHE_DIR="/app/backend/data/cache/tiktoken"
-
-## Hugging Face download cache ##
-ENV HF_HOME="/app/backend/data/cache/embedding/models"
 
 ## Torch Extensions ##
 # ENV TORCH_EXTENSIONS_DIR="/.cache/torch_extensions"
@@ -131,106 +179,107 @@ RUN if [ $UID -ne 0 ]; then \
     adduser --uid $UID --gid $GID --home $HOME --disabled-password --no-create-home app; \
     fi
 
-RUN mkdir -p $HOME/.cache/chroma
+RUN mkdir -p $HOME/.cache/chroma /app/backend/data/cache
 RUN echo -n 00000000-0000-0000-0000-000000000000 > $HOME/.cache/chroma/telemetry_user_id
 
-# Make sure the user has access to the app and root directory
-RUN chown -R $UID:$GID /app $HOME
-
-# Slim cannot bundle a local model server or GPU runtime.
-RUN if [ "$USE_SLIM" = "true" ] && { [ "$USE_CUDA" = "true" ] || [ "$USE_OLLAMA" = "true" ]; }; then \
-    echo "USE_SLIM cannot be combined with USE_CUDA or USE_OLLAMA" >&2; exit 1; fi
-
-# Keep the slim runtime free of local document/audio processing tools.
-# Git-based tool requirements require the standard image.
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-    curl jq ca-certificates \
-    && if [ "$USE_SLIM" != "true" ]; then \
-    apt-get install -y --no-install-recommends \
-    git build-essential pandoc gcc libmariadb-dev ffmpeg libsm6 libxext6; \
-    fi && if [ "$USE_OLLAMA" = "true" ]; then \
-    apt-get install -y --no-install-recommends zstd; \
-    fi && rm -rf /var/lib/apt/lists/*
-
-# install python dependencies
-COPY --chown=$UID:$GID ./backend/requirements*.lock ./
-
-# Set UV_LINK_MODE to copy to prevent 0-byte file corruption in QEMU arm64 cross-builds
-ENV UV_LINK_MODE=copy
-
-RUN --mount=from=ghcr.io/astral-sh/uv:0.12.10,source=/uv,target=/bin/uv \
-    set -e; \
-    if [ "$USE_SLIM" = "true" ]; then \
-    uv pip install --system --no-deps --require-hashes -r requirements-slim.lock --no-cache-dir; \
-    elif [ "$USE_CUDA" = "true" ]; then \
-    # If you use CUDA the whisper and embedding model will be downloaded on first use
-    # fix: pin torch<=2.9.1 - torch 2.10.0 aarch64 wheels cause SIGILL on ARM devices (RPi 4 Cortex-A72) #21349
-    pip3 install 'torch<=2.9.1' torchvision torchaudio --index-url https://download.pytorch.org/whl/$USE_CUDA_DOCKER_VER --no-cache-dir; \
-    uv pip install --system --no-deps --require-hashes -r requirements.lock --no-cache-dir; \
-    python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ['RAG_EMBEDDING_MODEL'], device='cpu')"; \
-    python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ.get('AUXILIARY_EMBEDDING_MODEL', 'TaylorAI/bge-micro-v2'), device='cpu')"; \
-    python -c "import os; from faster_whisper import WhisperModel; WhisperModel(os.environ['WHISPER_MODEL'], device='cpu', compute_type='int8', download_root=os.environ['WHISPER_MODEL_DIR'])"; \
-    python -c "import os; import tiktoken; tiktoken.get_encoding(os.environ['TIKTOKEN_ENCODING_NAME'])"; \
+# Make sure the user has access to the app, backend data cache, and root directory
+RUN chown -R $UID:$GID /app $HOME && \
+    if [ ! -z "$BUILDKIT_VERSION" ]; then \
+        chmod -R g=u $HOME /app/backend/data/cache; \
     else \
-    pip3 install 'torch<=2.9.1' torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu --no-cache-dir; \
-    uv pip install --system --no-deps --require-hashes -r requirements.lock --no-cache-dir; \
-    if [ "$USE_SLIM" != "true" ]; then \
-    python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ['RAG_EMBEDDING_MODEL'], device='cpu')"; \
-    python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ.get('AUXILIARY_EMBEDDING_MODEL', 'TaylorAI/bge-micro-v2'), device='cpu')"; \
-    python -c "import os; from faster_whisper import WhisperModel; WhisperModel(os.environ['WHISPER_MODEL'], device='cpu', compute_type='int8', download_root=os.environ['WHISPER_MODEL_DIR'])"; \
-    python -c "import os; import tiktoken; tiktoken.get_encoding(os.environ['TIKTOKEN_ENCODING_NAME'])"; \
-    fi; \
-    fi; \
-    mkdir -p /app/backend/data; chown -R $UID:$GID /app/backend/data/; \
-    if [ -d /app/backend/data/cache ]; then chmod -R a+rX /app/backend/data/cache; fi; \
-    rm -rf /var/lib/apt/lists/*;
-
-# Optional: PPTX parsing through unstructured may need spaCy's English model.
-# Keep this out of the default image to avoid the extra image bloat; deployments
-# with read-only site-packages can uncomment it and bake the model in.
-# RUN python -m spacy download en_core_web_sm
-
-# Install Ollama if requested
-RUN if [ "$USE_OLLAMA" = "true" ]; then \
-    date +%s > /tmp/ollama_build_hash && \
-    echo "Cache broken at timestamp: `cat /tmp/ollama_build_hash`" && \
-    curl -fsSL https://ollama.com/install.sh | sh && \
-    command -v ollama && \
-    rm -rf /var/lib/apt/lists/*; \
+        chmod -R g+rwX $HOME /app/backend/data/cache; \
     fi
+
+RUN if [ "$USE_OLLAMA" = "true" ]; then \
+    apt-get update && \
+    # Install pandoc and netcat
+    apt-get install -y --no-install-recommends git build-essential pandoc netcat-openbsd curl && \
+    # for RAG OCR
+    apt-get install -y --no-install-recommends ffmpeg libsm6 libxext6 && \
+    # install helper tools
+    apt-get install -y --no-install-recommends curl jq rsync && \
+    # install ollama
+    curl -fsSL https://ollama.com/install.sh | sh && \
+    # Aggressive cleanup: remove build deps, clean all caches, remove docs/man pages
+    apt-get remove -y --purge build-essential && \
+    apt-get autoremove -y --purge && \
+    apt-get autoclean && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/* && \
+    rm -rf /usr/share/doc /usr/share/man /usr/share/locale && \
+    rm -rf /root/.cache /root/.npm /root/.pip; \
+    else \
+    apt-get update && \
+    # Install pandoc, netcat and minimal dependencies
+    apt-get install -y --no-install-recommends git build-essential pandoc netcat-openbsd curl jq && \
+    # for RAG OCR
+    apt-get install -y --no-install-recommends ffmpeg libsm6 libxext6 && \
+    # Remove build dependencies after installation
+    apt-get remove -y --purge build-essential && \
+    apt-get autoremove -y --purge && \
+    apt-get autoclean && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/* && \
+    rm -rf /usr/share/doc /usr/share/man /usr/share/locale && \
+    rm -rf /root/.cache /root/.npm /root/.pip; \
+    fi
+
+# Copy Python packages from models stage to avoid duplicate installation (saves ~1.4GB)
+COPY --from=models /usr/local/lib/python3.11/site-packages/ /usr/local/lib/python3.11/site-packages/
+COPY --from=models /usr/local/bin/ /usr/local/bin/
+
+# Aggressive system cleanup for additional space savings (~300MB)
+RUN apt-get autoremove -y && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/cache/debconf/* && \
+    rm -rf /usr/share/doc /usr/share/man /usr/share/locale /usr/share/info && \
+    rm -rf /root/.cache /tmp/* /var/tmp/* /root/.npm /root/.pip && \
+    find /usr/local -name "*.pyc" -delete && \
+    find /usr/local -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+
+# Copy pre-downloaded models from parallel build stage and set permissions in single layer
+COPY --from=models --chown=$UID:$GID --chmod=g=u /models/ /app/backend/data/cache/
+# Set proper permissions and clean up in single layer
+RUN if [ ! -z "$BUILDKIT_VERSION" ]; then \
+        chmod -R g=u /app/backend/data/cache; \
+    else \
+        chmod -R g+rwX /app/backend/data/cache; \
+    fi && \
+    # Remove any .git directories from model downloads to reduce size
+    find /app/backend/data/cache -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true && \
+    # Remove any __pycache__ directories
+    find /app/backend/data/cache -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true && \
+    # Remove any temporary files
+    find /app/backend/data/cache -name "*.tmp" -delete 2>/dev/null || true
 
 # copy embedding weight from build
 # RUN mkdir -p /root/.cache/chroma/onnx_models/all-MiniLM-L6-v2
 # COPY --from=build /app/onnx /root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx
 
 # copy built frontend files
-COPY --chown=$UID:$GID --from=build /app/build /app/build
-COPY --chown=$UID:$GID --from=build /app/CHANGELOG.md /app/CHANGELOG.md
-COPY --chown=$UID:$GID --from=build /app/package.json /app/package.json
+COPY --chown=$UID:$GID --chmod=g=u --from=build /app/build /app/build
+COPY --chown=$UID:$GID --chmod=g=u --from=build /app/CHANGELOG.md /app/CHANGELOG.md
+COPY --chown=$UID:$GID --chmod=g=u --from=build /app/CHANGELOG-FR.md /app/CHANGELOG-FR.md
+COPY --chown=$UID:$GID --chmod=g=u --from=build /app/package.json /app/package.json
 
-# copy backend files with the ownership and static permissions prepared above
-COPY --from=build /app/backend .
+# copy backend files
+COPY --chown=$UID:$GID --chmod=g=u ./backend .
+
+# Set g=u permissions on all copied application files
+RUN if [ ! -z "$BUILDKIT_VERSION" ]; then \
+        chmod -R g=u /app/build /app/backend; \
+    else \
+        chmod -R g+rwX /app/build /app/backend; \
+    fi
 
 EXPOSE 8080
 
 HEALTHCHECK CMD curl --silent --fail http://localhost:${PORT:-8080}/health | jq -ne 'input.status == true' || exit 1
 
-# Minimal, atomic permission hardening for OpenShift (arbitrary UID):
-# - Group 0 owns /app and /root
-# - Directories are group-writable and have SGID so new files inherit GID 0
-RUN if [ "$USE_PERMISSION_HARDENING" = "true" ]; then \
-    set -eux; \
-    chgrp -R 0 /app /root || true; \
-    chmod -R g+rwX /app /root || true; \
-    find /app -type d -exec chmod g+s {} + || true; \
-    find /root -type d -exec chmod g+s {} + || true; \
-    fi
-
 USER $UID:$GID
 
 ARG BUILD_HASH
-ENV WEBUI_BUILD_HASH=${BUILD_HASH}
+ENV WEBUI_BUILD_VERSION=${BUILD_HASH}
 ENV DOCKER=true
 
 CMD [ "bash", "start.sh"]

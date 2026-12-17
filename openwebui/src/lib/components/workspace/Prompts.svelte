@@ -1,824 +1,485 @@
 <script lang="ts">
-	import { withListFocus } from '$lib/utils/listFocus';
-	import type { WorkspaceContext } from '$lib/types';
-	import { getPageContext } from '$lib/utils/page';
-	const { goto } = getPageContext();
+	import { getI18n } from '$lib/utils/context';
 
-	import CommentsDropdown from '$lib/components/comments/CommentsDropdown.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	let listElement: HTMLElement;
-	let comments: CommentsRequest | null = null;
-	import WorkspaceAccessModal from './common/WorkspaceAccessModal.svelte';
-	let accessModal: WorkspaceAccessModal;
-	import dayjs from 'dayjs';
-	import relativeTime from 'dayjs/plugin/relativeTime';
 	import { toast } from 'svelte-sonner';
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
-	dayjs.extend(relativeTime);
-
-	import { onMount, getContext, tick, onDestroy } from 'svelte';
-	import type { Writable } from 'svelte/store';
-	import type { i18n as i18nType } from 'i18next';
-	import { WEBUI_NAME, config, user } from '$lib/stores';
-	import { COMMUNITY_ORIGINS } from '$lib/constants';
+	import { goto } from '$lib/navigation';
+	import { localizedRoute } from '$lib/utils/localizedRoutes';
+	import { onMount } from 'svelte';
+	import { WEBUI_NAME, prompts as _prompts, user } from '$lib/stores';
 
 	import {
 		createNewPrompt,
-		deletePromptById,
-		togglePromptById,
-		getPromptItems,
-		getPromptTags,
-		getPrompts
+		deletePromptByCommand,
+		getPromptList,
+		getPromptsCount,
+		getPromptsLegacy
 	} from '$lib/apis/prompts';
-	import { capitalizeFirstLetter, slugify, copyToClipboard } from '$lib/utils';
+
+	import { getGroups } from '$lib/apis/groups';
 
 	import PromptMenu from './Prompts/PromptMenu.svelte';
 	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';
-	import Clipboard from '../icons/Clipboard.svelte';
-	import Check from '../icons/Check.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
-	import Modal from '../common/Modal.svelte';
-	import PromptEditor from './Prompts/PromptEditor.svelte';
 	import Search from '../icons/Search.svelte';
+	import Plus from '../icons/Plus.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
-	import ProfileImage from '$lib/components/chat/Messages/ProfileImage.svelte';
-	import XMark from '../icons/XMark.svelte';
-	import GarbageBin from '../icons/GarbageBin.svelte';
-	import ViewSelector from './common/ViewSelector.svelte';
-	import TagSelector from './common/TagSelector.svelte';
-	import CommunityDiscover from './common/CommunityDiscover.svelte';
-	import Badge from '$lib/components/common/Badge.svelte';
-	import Switch from '../common/Switch.svelte';
-	import Pagination from '../common/Pagination.svelte';
-	import ChevronDown from '../icons/ChevronDown.svelte';
-	import ChevronUp from '../icons/ChevronUp.svelte';
+	import Pagination from '$lib/components/common/Pagination.svelte';
+	import { capitalizeFirstLetter } from '$lib/utils';
+	import { getRequestToken } from '$lib/services/auth';
 
-	type PromptDraft = {
-		id?: string;
-		name: string;
-		command: string;
-		content: string;
-		tags: string[];
-		access_grants: any[];
-		commit_message?: string;
-		is_production?: boolean;
-	};
-
-	export let showCreateOnMount = false;
-	export let createModalCloseHref = '';
-
-	let shiftKey = false;
-
-	const i18n = getContext<Writable<i18nType>>('i18n');
-	const { workspaceActions, workspaceCounts } = getContext<WorkspaceContext>('workspace');
+	const i18n = getI18n();
 	let promptsImportInputElement: HTMLInputElement;
+	let promptsV1ImportInputElement: HTMLInputElement;
 	let loaded = false;
 
-	let importFiles = null;
+	let importFiles = '';
+	let importV1Files = '';
 	let query = '';
-	let searchDebounceTimer: ReturnType<typeof setTimeout>;
-	let searchController: AbortController;
 
-	let prompts = null;
-	let tags = [];
-	let total = null;
+	let prompts: any[] = [];
+	let groups: any[] = [];
+	let totalCount = 0;
+	let loading = false;
 
 	let showDeleteConfirm = false;
-	let showCreateModal = false;
-	let createPrompt: PromptDraft | null = null;
-	let deletePrompt = null;
-
-	let tagsContainerElement: HTMLDivElement;
-	let viewOption = '';
-	let selectedTag = '';
-	let copiedId: string | null = null;
-	$: hasFilters = Boolean(query || viewOption || selectedTag);
-
-	let sortKey = 'updated_at';
-	let sortDirection = 'desc';
-	let openPromptMenuId: string | null = null;
+	let deletePrompt: any = null;
 
 	let page = 1;
+	const itemsPerPage = 20;
 
-	$: if (loaded) {
-		workspaceActions.set([
-			{
-				id: 'prompts-new',
-				label: $i18n.t('Create'),
-				onClick: () => {
-					createPrompt = null;
-					showCreateModal = true;
-				}
-			},
-			{
-				id: 'prompts-import',
-				label: $i18n.t('Import JSON'),
-				onClick: () => promptsImportInputElement?.click(),
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.prompts_import
-			},
-			{
-				id: 'prompts-export',
-				label: $i18n.t('Export JSON'),
-				onClick: async () => {
-					const _prompts = await getPrompts(localStorage.token).catch((error) => {
-						toast.error(`${error}`);
-						return null;
-					});
-					if (!_prompts) {
-						return;
-					}
-					let blob = new Blob([JSON.stringify(_prompts)], {
-						type: 'application/json'
-					});
-					saveAs(blob, `prompts-export-${Date.now()}.json`);
-				},
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.prompts_export
-			}
-		]);
-	}
+	// Debounced search - wait 300ms after user stops typing
+	let searchTimeout: NodeJS.Timeout;
+	let debouncedQuery = '';
 
-	const handleSearchInput = () => {
-		searchController?.abort();
-		clearTimeout(searchDebounceTimer);
-		searchDebounceTimer = setTimeout(() => {
-			if (page !== 1) {
-				page = 1;
-			} else {
-				getPromptList();
-			}
-		}, 300);
-	};
-
-	// Immediate response to page/filter changes
-	$: if (
-		loaded &&
-		page &&
-		selectedTag !== undefined &&
-		viewOption !== undefined &&
-		sortKey !== undefined &&
-		sortDirection !== undefined
-	) {
-		getPromptList();
-	}
-
-	const setSortKey = (key: string) => {
-		if (sortKey === key) {
-			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
-		} else {
-			sortKey = key;
-			sortDirection = key === 'updated_at' ? 'desc' : 'asc';
+	$: {
+		// Clear the previous timeout
+		if (searchTimeout) {
+			clearTimeout(searchTimeout);
 		}
+
+		// Set a new timeout
+		searchTimeout = setTimeout(() => {
+			debouncedQuery = query;
+		}, 300);
+	}
+
+	// Reset page when search query changes
+	$: if (debouncedQuery !== undefined) {
+		page = 1;
+		loadCount(); // Update count when search changes
+		loadPrompts();
+	}
+
+	// Load prompts when page changes
+	$: if (page && loaded) {
+		loadPrompts();
+	}
+
+	// Calculate total pages
+	$: totalPages = Math.ceil(totalCount / itemsPerPage);
+
+	const generateRandomSuffix = () => {
+		const characters = 'abcdefghijklmnopqrstuvwxyz0123456789';
+		let result = '';
+		for (let i = 0; i < 5; i++) {
+			result += characters.charAt(Math.floor(Math.random() * characters.length));
+		}
+		return result;
 	};
 
-	const openPrompt = (prompt) => {
-		goto(`/workspace/prompts/${prompt.id}`);
+	const sanitizeCommandString = (inputString: any) => {
+		// Replace any non-alphanumeric characters with hyphens and ensure no consecutive hyphens
+		return inputString
+			.replace(/[^a-zA-Z0-9-]/g, '-') // Replace special chars with hyphens
+			.replace(/-+/g, '-') // Replace consecutive hyphens with a single hyphen
+			.replace(/^-|-$/g, ''); // Remove leading/trailing hyphens
 	};
 
-	const shouldIgnoreRowClick = (target: EventTarget | null) => {
-		return target instanceof Element && !!target.closest('button, a, input, [role="menu"]');
+	const cloneHandler = async (prompt: any) => {
+		sessionStorage.prompt = JSON.stringify(prompt);
+		goto('/workspace/prompts/create');
 	};
 
-	const getPromptList = async () => {
+	const deleteHandler = async (prompt: any) => {
+		const command = prompt.command;
+		await deletePromptByCommand(getRequestToken(), command);
+		await loadPrompts(); // Reload current page
+		await loadCount(); // Update total count
+	};
+
+	const loadPrompts = async () => {
 		if (!loaded) return;
 
-		clearTimeout(searchDebounceTimer);
-		searchController?.abort();
-		searchController = new AbortController();
-		const { signal } = searchController;
-
+		loading = true;
 		try {
-			const res = await getPromptItems(
-				localStorage.token,
-				query,
-				viewOption,
-				selectedTag,
-				sortKey,
-				sortDirection,
+			const searchQuery = debouncedQuery?.trim() || undefined;
+			prompts = await getPromptList(getRequestToken(), {
 				page,
-				signal
-			).catch((error) => {
-				if (!signal.aborted) toast.error(`${error}`);
-				return null;
+				limit: itemsPerPage,
+				search: searchQuery
 			});
-
-			if (signal.aborted) return;
-
-			if (res) {
-				prompts = res.items;
-				total = res.total;
-				workspaceCounts.update((counts) => ({ ...counts, prompts: total }));
-
-				// get tags
-				const fetchedTags = await getPromptTags(localStorage.token).catch((error) => {
-					if (!signal.aborted) toast.error(`${error}`);
-					return [];
-				});
-				if (!signal.aborted) tags = fetchedTags;
-			}
-		} catch (err) {
-			console.error(err);
+		} catch (error: any) {
+			console.error('Error loading prompts:', error);
+			toast.error('Failed to load prompts');
+		} finally {
+			loading = false;
 		}
 	};
 
-	const shareHandler = async (prompt) => {
-		// LICENSE covers this Open WebUI Community wordmark.
-		// Do not alter, remove, obscure, or replace it except as LICENSE permits:
-		// https://docs.openwebui.com/license.
-		toast.success($i18n.t('Redirecting you to Open WebUI Community'));
+	const loadCount = async () => {
+		try {
+			const searchQuery = debouncedQuery?.trim() || undefined;
+			const result = await getPromptsCount(getRequestToken(), searchQuery);
+			totalCount = result.count;
+		} catch (error: any) {
+			console.error('Error loading prompts count:', error);
+		}
+	};
 
-		const url = 'https://openwebui.com';
+	const init = async () => {
+		groups = await getGroups(getRequestToken());
+		await loadCount();
+		await loadPrompts();
+	};
 
-		const tab = await window.open(`${url}/prompts/create`, '_blank');
-		window.addEventListener(
-			'message',
-			(event) => {
-				if (event.origin !== url) return;
-				if (event.data === 'loaded') {
-					tab.postMessage(JSON.stringify(prompt), '*');
-				}
-			},
-			false
+	const getPromptGroupName = (prompt: any) => {
+		if (prompt.access_control === null) return null;
+
+		// Check for both read and write group access with safe property access
+		const writeGroupId = prompt.access_control?.write?.group_ids?.[0];
+		const readGroupId = prompt.access_control?.read?.group_ids?.[0];
+		const groupId = writeGroupId || readGroupId;
+
+		if (groupId) {
+			const group = groups.find((g) => g.id === groupId);
+			return group?.name;
+		}
+
+		// Return null for private prompts (will show user name instead)
+		return null;
+	};
+
+	const isGroupPrompt = (prompt: any) => {
+		return (
+			prompt.access_control !== null &&
+			(prompt.access_control?.read?.group_ids?.length > 0 ||
+				prompt.access_control?.write?.group_ids?.length > 0)
 		);
 	};
 
-	const toPromptDraft = (prompt: any): PromptDraft => ({
-		name: prompt.name || prompt.title || 'Prompt',
-		command: prompt.command || '',
-		content: prompt.content || '',
-		tags: prompt.tags || [],
-		access_grants: prompt.access_grants !== undefined ? prompt.access_grants : []
-	});
-
-	const openCreateModal = (prompt: PromptDraft | null = null) => {
-		createPrompt = prompt;
-		showCreateModal = true;
-	};
-
-	const closeCreateModal = async () => {
-		showCreateModal = false;
-		createPrompt = null;
-
-		if (createModalCloseHref) {
-			await goto(createModalCloseHref);
-		}
-	};
-
-	const createPromptHandler = async (prompt: PromptDraft) => {
-		const res = await createNewPrompt(localStorage.token, prompt);
-
-		if (res) {
-			toast.success($i18n.t('Prompt created successfully'));
-			page = 1;
-			await getPromptList();
-			await closeCreateModal();
-		}
-		return res;
-	};
-
-	const cloneHandler = async (prompt) => {
-		const clonedPrompt = { ...prompt };
-
-		clonedPrompt.name = `${clonedPrompt.name} (Clone)`;
-		const baseCommand = clonedPrompt.command.startsWith('/')
-			? clonedPrompt.command.substring(1)
-			: clonedPrompt.command;
-		clonedPrompt.command = slugify(`${baseCommand} clone`);
-
-		openCreateModal(toPromptDraft(clonedPrompt));
-	};
-
-	const exportHandler = async (prompt) => {
-		let blob = new Blob([JSON.stringify([prompt])], {
-			type: 'application/json'
-		});
-		saveAs(blob, `prompt-export-${Date.now()}.json`);
-	};
-
-	const copyHandler = async (prompt) => {
-		const res = await copyToClipboard(prompt.content);
-		if (res) {
-			toast.success($i18n.t('Copied to clipboard'));
-			copiedId = prompt.command;
-			setTimeout(() => {
-				copiedId = null;
-			}, 2000);
-		}
-	};
-
-	const deleteHandler = async (prompt) => {
-		const command = prompt.command;
-
-		const res = await deletePromptById(localStorage.token, prompt.id).catch((err) => {
-			toast.error(err);
-			return null;
-		});
-
-		if (res) {
-			toast.success($i18n.t(`Deleted {{name}}`, { name: command }));
+	$: getPromptDisplayText = (prompt: any) => {
+		if (prompt.access_control === null) {
+			return $i18n.t('Public');
 		}
 
-		page = 1;
-		await getPromptList();
+		const groupName = getPromptGroupName(prompt);
+		const userName = capitalizeFirstLetter(
+			prompt?.user?.name ?? prompt?.user?.email ?? $i18n.t('Deleted User')
+		);
+
+		// If it's a group prompt but user didn't create it
+		if (groupName && prompt?.user?.id !== $user?.id) {
+			return $i18n.t('By {{name}}', { name: groupName });
+		}
+
+		// If user created it (with or without group)
+		return $i18n.t('By {{name}}', { name: userName });
 	};
 
 	onMount(async () => {
-		viewOption = localStorage?.workspaceViewOption || '';
+		await init();
 		loaded = true;
-
-		const onMessage = async (event: MessageEvent) => {
-			if (!COMMUNITY_ORIGINS.includes(event.origin)) {
-				return;
-			}
-
-			openCreateModal(toPromptDraft(JSON.parse(event.data)));
-		};
-
-		window.addEventListener('message', onMessage);
-
-		if (window.opener ?? false) {
-			window.opener.postMessage('loaded', '*');
-		}
-
-		if (sessionStorage.prompt) {
-			const prompt = JSON.parse(sessionStorage.prompt);
-			sessionStorage.removeItem('prompt');
-			openCreateModal(toPromptDraft(prompt));
-		} else if (showCreateOnMount) {
-			openCreateModal();
-		}
-
-		let keyboardFocusedElement: Element | null = null;
-		const onFocusIn = (event: FocusEvent) => {
-			const target = event.target as Element;
-			keyboardFocusedElement = target.matches(':focus-visible:not(input, textarea)')
-				? target
-				: null;
-		};
-
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === 'Shift' && document.activeElement !== keyboardFocusedElement) {
-				shiftKey = true;
-			}
-		};
-
-		const onKeyUp = (event: KeyboardEvent) => {
-			if (event.key === 'Shift') {
-				shiftKey = false;
-			}
-		};
-
-		const onBlur = () => {
-			shiftKey = false;
-		};
-
-		window.addEventListener('focusin', onFocusIn);
-		window.addEventListener('keydown', onKeyDown);
-		window.addEventListener('keyup', onKeyUp);
-		window.addEventListener('blur', onBlur);
-
-		return () => {
-			clearTimeout(searchDebounceTimer);
-			window.removeEventListener('message', onMessage);
-			window.removeEventListener('focusin', onFocusIn);
-			window.removeEventListener('keydown', onKeyDown);
-			window.removeEventListener('keyup', onKeyUp);
-			window.removeEventListener('blur', onBlur);
-		};
 	});
-
-	onDestroy(() => {
-		searchController?.abort();
-		clearTimeout(searchDebounceTimer);
-	});
-	import PageTitle from '$lib/components/common/PageTitle.svelte';
 </script>
 
-<WorkspaceAccessModal bind:this={accessModal} resourceType="prompts" onUpdated={getPromptList} />
+<svelte:head>
+	<title>
+		{$i18n.t('Prompts')} | {$WEBUI_NAME}
+	</title>
+</svelte:head>
 
-<!-- LICENSE covers this Open WebUI browser-title identifier.
-	Do not alter, remove, obscure, or replace it except as LICENSE permits:
-	https://docs.openwebui.com/license. -->
-<PageTitle title={$i18n.t('Prompts') + ' / ' + $WEBUI_NAME} />
-
-<h1 class="sr-only">{$i18n.t('Prompts')}</h1>
-
-{#if loaded && prompts !== null}
+{#if loaded}
 	<DeleteConfirmDialog
 		bind:show={showDeleteConfirm}
 		title={$i18n.t('Delete prompt?')}
-		on:confirm={() => withListFocus(listElement, deletePrompt, deleteHandler)}
+		on:confirm={() => {
+			deleteHandler(deletePrompt);
+		}}
 	>
-		<div class=" text-sm text-base-500 truncate">
-			{$i18n.t('This will delete')} <span class="  font-normal">{deletePrompt.command}</span>.
+		<div class=" text-sm text-gray-500">
+			{$i18n.t('This will delete')} <span class="  font-semibold">{deletePrompt.command}</span>.
 		</div>
 	</DeleteConfirmDialog>
 
-	<Modal
-		bind:show={showCreateModal}
-		size="full"
-		ariaLabel={createPrompt !== null ? $i18n.t('Clone Prompt') : $i18n.t('Create Prompt')}
-		className="!w-[calc(100vw-2rem)] sm:!w-[calc(100vw-3rem)] lg:!w-[calc(100vw-4rem)] !max-w-[80rem] h-[min(54rem,calc(100dvh-4rem))] max-h-[calc(100dvh-4rem)] flex flex-col bg-base-0 dark:bg-base-900 rounded-4xl"
-	>
-		{#key createPrompt}
-			<PromptEditor
-				modal={true}
-				prompt={createPrompt}
-				clone={createPrompt !== null}
-				onSubmit={createPromptHandler}
-				onCancel={() => {
-					closeCreateModal();
-				}}
-			/>
-		{/key}
-	</Modal>
+	<div class="flex flex-col gap-1 my-1.5">
+		<div class="flex justify-between items-center">
+			<div class="flex md:self-center text-xl font-medium px-0.5 items-center">
+				{$i18n.t('Prompts')}
+				<div class="flex self-center w-[1px] h-6 mx-2.5 bg-gray-50 dark:bg-gray-850" />
+				<span class="text-lg font-medium text-gray-500 dark:text-gray-300">{totalCount}</span>
+				{#if loading}
+					<div class="ml-2">
+						<Spinner className="size-3" />
+					</div>
+				{/if}
+			</div>
+		</div>
 
-	<input
-		id="prompts-import-input"
-		bind:this={promptsImportInputElement}
-		bind:files={importFiles}
-		type="file"
-		accept=".json"
-		hidden
-		on:change={() => {
-			console.log(importFiles);
-			if (!importFiles || importFiles.length === 0) return;
-
-			const reader = new FileReader();
-			reader.onload = async (event) => {
-				const savedPrompts = JSON.parse(event.target.result);
-				console.log(savedPrompts);
-
-				try {
-					for (const prompt of savedPrompts) {
-						await createNewPrompt(localStorage.token, {
-							command: prompt.command,
-							name: prompt.name,
-							content: prompt.content
-						}).catch((error) => {
-							toast.error(typeof error === 'string' ? error : JSON.stringify(error));
-							return null;
-						});
-					}
-
-					page = 1;
-					await getPromptList();
-				} finally {
-					importFiles = null;
-					promptsImportInputElement.value = '';
-				}
-			};
-
-			reader.readAsText(importFiles[0]);
-		}}
-	/>
-
-	<div bind:this={listElement} class="space-y-0">
-		<div class="flex h-8 w-full items-center gap-2">
-			<div class="flex min-w-0 flex-1">
+		<div class=" flex w-full space-x-2">
+			<div class="flex flex-1">
 				<div class=" self-center ml-1 mr-3">
 					<Search className="size-3.5" />
 				</div>
 				<input
-					class=" w-full text-sm pr-4 py-1 rounded-r-xl outline-hidden bg-transparent"
-					data-focus-fallback
+					class=" w-full text-sm pr-4 py-1 rounded-r-xl outline-none bg-transparent"
 					bind:value={query}
-					on:input={handleSearchInput}
-					aria-label={$i18n.t('Search Prompts')}
 					placeholder={$i18n.t('Search Prompts')}
 				/>
-
-				{#if query}
-					<div class="self-center pl-1.5 translate-y-[0.5px] rounded-l-xl bg-transparent">
-						<button
-							class="py-0.5 rounded-full transition hover:text-base-900 dark:hover:text-base-100 text-base-500 dark:text-base-400 px-0"
-							aria-label={$i18n.t('Clear search')}
-							on:click={() => {
-								query = '';
-								handleSearchInput();
-							}}
-						>
-							<XMark className="size-3" strokeWidth="2" />
-						</button>
-					</div>
-				{/if}
 			</div>
 
-			<div
-				class="flex max-w-[55%] shrink-0 overflow-x-auto scrollbar-none"
-				bind:this={tagsContainerElement}
-				on:wheel={(e) => {
-					if (e.deltaY !== 0) {
-						e.preventDefault();
-						e.currentTarget.scrollLeft += e.deltaY;
-					}
-				}}
-			>
-				<div
-					class="flex w-fit gap-0.5 text-center text-sm rounded-full bg-transparent whitespace-nowrap"
+			<div>
+				<a
+					class=" px-2 py-2 rounded-xl hover:bg-gray-700/10 dark:hover:bg-gray-100/10 dark:text-gray-300 dark:hover:text-white transition font-medium text-sm flex items-center space-x-1"
+					href={localizedRoute('/workspace/prompts/create', $i18n.language)}
+					aria-label={$i18n.t('Create Prompt')}
 				>
-					<ViewSelector
-						bind:value={viewOption}
-						align="end"
-						onChange={async (value) => {
-							localStorage.workspaceViewOption = value;
-							page = 1;
-							await tick();
-						}}
-					/>
-
-					{#if (tags ?? []).length > 0}
-						<TagSelector
-							bind:value={selectedTag}
-							align="end"
-							items={tags.map((tag) => ({ value: tag, label: tag }))}
-							onChange={async () => {
-								page = 1;
-								await tick();
-							}}
-						/>
-					{/if}
-				</div>
+					<Plus className="size-3.5" aria-hidden="true" />
+				</a>
 			</div>
 		</div>
-
-		{#if prompts === null}
-			<div class="w-full h-full flex justify-center items-center my-16 mb-24">
-				<Spinner className="size-5" />
-			</div>
-		{:else if (prompts ?? []).length !== 0}
-			<div class="@container">
-				<div
-					class="grid grid-cols-[minmax(0,1fr)_9rem_8rem_9.5rem] items-center gap-x-4 px-2 @max-[48rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem] @max-[48rem]:gap-x-3 @max-[36rem]:grid-cols-[minmax(0,1fr)_9.5rem] @max-[36rem]:gap-x-2 min-h-6 text-xs text-base-500 dark:text-base-400"
-				>
-					<button
-						class="flex min-w-0 flex-1 items-center gap-1 py-0.5 text-left"
-						type="button"
-						on:click={() => setSortKey('name')}
-					>
-						{$i18n.t('Name')}
-						{#if sortKey === 'name'}
-							{#if sortDirection === 'asc'}
-								<ChevronUp className="size-2" />
-							{:else}
-								<ChevronDown className="size-2" />
-							{/if}
-						{/if}
-					</button>
-
-					<div class="@max-[48rem]:hidden">{$i18n.t('Owner')}</div>
-
-					<button
-						class="@max-[36rem]:hidden flex min-w-0 items-center gap-1 py-0.5 text-left"
-						type="button"
-						on:click={() => setSortKey('updated_at')}
-					>
-						{$i18n.t('Updated at')}
-						{#if sortKey === 'updated_at'}
-							{#if sortDirection === 'asc'}
-								<ChevronUp className="size-2" />
-							{:else}
-								<ChevronDown className="size-2" />
-							{/if}
-						{/if}
-					</button>
-					<span class="sr-only">{$i18n.t('Actions')}</span>
-				</div>
-
-				<div class="grid gap-y-0.5">
-					{#each prompts as prompt (prompt.id)}
-						<div
-							class="grid grid-cols-[minmax(0,1fr)_9rem_8rem_9.5rem] items-center gap-x-4 px-2 @max-[48rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem] @max-[48rem]:gap-x-3 @max-[36rem]:grid-cols-[minmax(0,1fr)_9.5rem] @max-[36rem]:gap-x-2 min-h-12 rounded-lg py-1.5 hover:bg-base-1000/[0.03] dark:hover:bg-base-0/[0.03] group cursor-pointer text-left"
-							role="presentation"
-							on:click={(e) => {
-								if (shouldIgnoreRowClick(e.target)) return;
-								openPrompt(prompt);
-							}}
-						>
-							<div class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-								<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-									<div class="flex min-w-0 items-center gap-2 overflow-hidden">
-										<div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-											<Tooltip content={prompt.name} className="min-w-0" placement="top-start">
-												<a
-													href={`/workspace/prompts/${prompt.id}`}
-													class="focus-ring block truncate rounded text-[0.8125rem] leading-5 text-base-800 group-hover:underline focus-visible:underline dark:text-base-200"
-													>{prompt.name}</a
-												>
-											</Tooltip>
-											{#if !prompt.write_access}
-												<Badge type="subtle" content={$i18n.t('Read Only')} />
-											{/if}
-										</div>
-									</div>
-
-									<div class="mt-0.5 min-w-0">
-										{#if prompt.content}
-											<Tooltip content={prompt.content} className="min-w-0" placement="top-start">
-												<div class="truncate text-xs leading-4 text-base-500 dark:text-base-400">
-													{prompt.content}
-												</div>
-											</Tooltip>
-										{/if}
-									</div>
-								</div>
-							</div>
-
-							<div class="@max-[48rem]:hidden min-w-0 text-xs text-base-600 dark:text-base-400">
-								<ProfilePreview
-									user={prompt?.user ?? null}
-									side="bottom"
-									className="w-full min-w-0"
-								>
-									<span class="flex w-full min-w-0 items-center gap-2">
-										<ProfileImage
-											src={prompt?.user?.id
-												? `/api/v1/users/${prompt.user.id}/profile/image`
-												: '/user.png'}
-											className="size-5 shrink-0 rounded-full!"
-										/>
-										<span class="min-w-0 truncate">
-											{capitalizeFirstLetter(
-												prompt?.user?.name ?? prompt?.user?.email ?? $i18n.t('Deleted User')
-											)}
-										</span>
-									</span>
-								</ProfilePreview>
-							</div>
-							<Tooltip
-								content={dayjs((prompt.updated_at ?? prompt.created_at) * 1000)
-									.locale($i18n.language)
-									.format('LLLL')}
-								className="@max-[36rem]:hidden min-w-0"
-							>
-								<div class="shrink-0 truncate text-xs leading-5 text-base-500 dark:text-base-400">
-									{dayjs((prompt.updated_at ?? prompt.created_at) * 1000)
-										.locale($i18n.language)
-										.fromNow()}
-								</div>
-							</Tooltip>
-							<div class="flex min-w-0 items-center justify-end gap-1.5">
-								<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-									{#if shiftKey}
-										<Tooltip content={$i18n.t('Delete')}>
-											<button
-												class="flex size-6 items-center justify-center rounded-lg text-base-400 transition dark:text-base-500 disabled:opacity-50 disabled:cursor-not-allowed"
-												type="button"
-												aria-label={$i18n.t('Delete')}
-												disabled={!prompt.write_access}
-												on:click={(e) => {
-													e.preventDefault();
-													e.stopPropagation();
-													deleteHandler(prompt);
-												}}
-											>
-												<GarbageBin className="size-4" />
-											</button>
-										</Tooltip>
-									{:else}
-										<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-											<Tooltip content={$i18n.t('Copy Prompt')}>
-												<button
-													class="flex size-6 items-center justify-center rounded-lg text-base-400 transition dark:text-base-500"
-													type="button"
-													aria-label={$i18n.t('Copy Prompt')}
-													on:click={(e) => {
-														e.preventDefault();
-														e.stopPropagation();
-														copyHandler(prompt);
-													}}
-												>
-													{#if copiedId === prompt.command}
-														<Check className="size-4" strokeWidth="1.5" />
-													{:else}
-														<Clipboard className="size-4" strokeWidth="1.5" />
-													{/if}
-												</button>
-											</Tooltip>
-
-											<CommentsDropdown
-												bind:view={comments}
-												showResource
-												className="flex size-6 shrink-0 items-center justify-center rounded-lg text-base-400 transition dark:text-base-500"
-												resource={{ resource_type: 'prompt', resource_id: prompt.id }}
-											/>
-											<PromptMenu
-												onComment={(request) => (comments = request)}
-												resourceId={prompt.id}
-												accessHandler={$user?.permissions?.sharing?.prompts ||
-												$user?.role === 'admin'
-													? () => accessModal.open(prompt.id)
-													: null}
-												writeAccess={prompt.write_access}
-												show={openPromptMenuId === prompt.id}
-												editHandler={() => {
-													goto(`/workspace/prompts/${prompt.id}`);
-												}}
-												shareHandler={() => {
-													shareHandler(prompt);
-												}}
-												cloneHandler={() => {
-													cloneHandler(prompt);
-												}}
-												exportHandler={() => {
-													exportHandler(prompt);
-												}}
-												deleteHandler={async () => {
-													deletePrompt = prompt;
-													showDeleteConfirm = true;
-												}}
-												onClose={() => {
-													openPromptMenuId = null;
-												}}
-											>
-												<button
-													class="flex size-6 items-center justify-center rounded-lg text-base-400 transition dark:text-base-500"
-													type="button"
-													data-focus-row={prompt.id}
-													aria-label={$i18n.t('Prompt Menu')}
-													on:click={(e) => {
-														e.preventDefault();
-														e.stopPropagation();
-														openPromptMenuId = openPromptMenuId === prompt.id ? null : prompt.id;
-													}}
-												>
-													<EllipsisHorizontal className="size-4" />
-												</button>
-											</PromptMenu>
-
-											{#if prompt.write_access}
-												<div
-													class="flex h-6 items-center"
-													role="presentation"
-													on:click={(e) => {
-														e.stopPropagation();
-														e.preventDefault();
-													}}
-												>
-													<Tooltip
-														content={prompt.is_active !== false
-															? $i18n.t('Enabled')
-															: $i18n.t('Disabled')}
-													>
-														<Switch
-															bind:state={prompt.is_active}
-															ariaLabel={$i18n.t('Enabled')}
-															on:change={async () => {
-																togglePromptById(localStorage.token, prompt.id);
-															}}
-														/>
-													</Tooltip>
-												</div>
-											{:else}
-												<Switch
-													state={prompt.is_active}
-													disabled
-													tooltip={$i18n.t('Read Only')}
-													ariaLabel={`${$i18n.t('Enabled')}: ${prompt.name}`}
-												/>
-											{/if}
-										</div>
-									{/if}
-								</div>
-							</div>
-						</div>
-					{/each}
-				</div>
-			</div>
-
-			{#if total > 30}
-				<div class="flex justify-center mt-4 mb-2">
-					<Pagination bind:page count={total} perPage={30} />
-				</div>
-			{/if}
-		{:else}
-			<div class="flex w-full flex-col items-center justify-center py-16 pb-24">
-				<div class="max-w-sm text-center text-base-900 dark:text-base-100">
-					<div class="mb-1.5 text-sm">
-						{hasFilters ? $i18n.t('No prompts found') : $i18n.t('No prompts yet')}
-					</div>
-					<div class="text-center text-xs leading-5 text-base-500">
-						{hasFilters
-							? $i18n.t('Try adjusting your search or filter to find what you are looking for.')
-							: $i18n.t('Items you create or that are shared with you will appear here.')}
-					</div>
-				</div>
-			</div>
-		{/if}
 	</div>
 
-	{#if $config?.features.enable_community_sharing}
-		<CommunityDiscover
-			href="https://openwebui.com/search?type=prompt"
-			title={$i18n.t('Discover a prompt')}
-			description={$i18n.t('Discover, download, and explore custom prompts')}
-		/>
+	<div class="mb-5 gap-2 grid lg:grid-cols-2 xl:grid-cols-3">
+		{#each prompts as prompt}
+			<div
+				class="flex space-x-4 cursor-pointer w-full px-3 py-2 dark:hover:bg-white/5 hover:bg-black/5 rounded-xl transition"
+			>
+				<a
+					class="flex flex-1 w-full"
+					href={localizedRoute(
+						$user?.role === 'admin' ||
+							(prompt?.user?.id === $user?.id && prompt.access_control !== null)
+							? '/workspace/prompts/edit?command=' +
+									encodeURIComponent(prompt.command.replace(/^\//, ''))
+							: '/workspace/prompts/view?command=' +
+									encodeURIComponent(prompt.command.replace(/^\//, '')),
+						$i18n.language
+					)}
+				>
+					<div class="flex flex-col flex-1">
+						<div class="flex items-center gap-2">
+							<div class="font-semibold line-clamp-1 capitalize">{prompt.title}</div>
+							<div class="text-xs overflow-hidden text-ellipsis line-clamp-1">
+								{prompt.command}
+							</div>
+						</div>
+						<div class="text-xs">
+							<Tooltip
+								content={prompt.access_control == null
+									? $i18n.t('Public')
+									: (getPromptGroupName(prompt) ?? prompt?.user?.email ?? $i18n.t('Deleted User'))}
+								className="flex shrink-0"
+								placement="top-start"
+							>
+								<div class="shrink-0 text-gray-500">
+									{#if prompt.access_control == null}
+										{$i18n.t('Public')}
+									{:else}
+										{getPromptDisplayText(prompt)}
+										{#if isGroupPrompt(prompt) && prompt?.user?.id === $user?.id}
+											<svg
+												xmlns="http://www.w3.org/2000/svg"
+												viewBox="0 0 20 20"
+												fill="currentColor"
+												class="w-4 h-4 inline-block ml-0.5 -mt-0.5"
+											>
+												<path
+													d="M10 9a3 3 0 100-6 3 3 0 000 6zM6 8a2 2 0 11-4 0 2 2 0 014 0zM1.49 15.326a.78.78 0 01-.358-.442 3 3 0 014.308-3.516 6.484 6.484 0 00-1.905 3.959c-.023.222-.014.442.025.654a4.97 4.97 0 01-2.07-.655zM16.44 15.98a4.97 4.97 0 002.07-.654.78.78 0 00.357-.442 3 3 0 00-4.308-3.517 6.484 6.484 0 011.907 3.96 2.32 2.32 0 01-.026.654zM18 8a2 2 0 11-4 0 2 2 0 014 0zM5.304 16.19a.844.844 0 01-.277-.71 5 5 0 019.947 0 .843.843 0 01-.277.71A6.975 6.975 0 0110 18a6.974 6.974 0 01-4.696-1.81z"
+												/>
+											</svg>
+										{/if}
+									{/if}
+								</div>
+							</Tooltip>
+						</div>
+					</div>
+				</a>
+				<div class="flex flex-row gap-0.5 self-center">
+					{#if $user?.role === 'admin' || (prompt?.user?.id === $user?.id && prompt.access_control !== null)}
+						<a
+							class="self-center w-fit text-sm px-2 py-2 dark:text-gray-300 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-xl"
+							type="button"
+							href={localizedRoute(
+								'/workspace/prompts/edit?command=' +
+									encodeURIComponent(prompt.command.replace(/^\//, '')),
+								$i18n.language
+							)}
+						>
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								fill="none"
+								viewBox="0 0 24 24"
+								stroke-width="1.5"
+								stroke="currentColor"
+								class="w-4 h-4"
+							>
+								<path
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125"
+								/>
+							</svg>
+						</a>
+					{/if}
+
+					<PromptMenu
+						cloneHandler={() => {
+							cloneHandler(prompt);
+						}}
+						deleteHandler={async () => {
+							deletePrompt = prompt;
+							showDeleteConfirm = true;
+						}}
+						onClose={() => {}}
+						canDelete={$user?.role === 'admin' ||
+							(prompt?.user?.id === $user?.id && prompt.access_control !== null)}
+					>
+						<span
+							class="inline-flex self-center w-fit text-sm p-1.5 dark:text-gray-300 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-xl"
+						>
+							<EllipsisHorizontal className="size-5" />
+						</span>
+					</PromptMenu>
+				</div>
+			</div>
+		{/each}
+	</div>
+
+	<!-- Pagination Controls -->
+	{#if totalPages > 1}
+		<div class="mt-4">
+			<Pagination bind:page count={totalCount} perPage={itemsPerPage} />
+		</div>
 	{/if}
+
+	<div class=" flex justify-end w-full mb-3">
+		<div class="flex space-x-2">
+			{#if $user?.role === 'admin'}
+				<input
+					id="prompts-import-input"
+					bind:this={promptsImportInputElement}
+					bind:files={importFiles}
+					type="file"
+					accept=".json"
+					hidden
+					on:change={() => {
+						const reader = new FileReader();
+						reader.onload = async (event) => {
+							const savedPrompts = JSON.parse(event.target.result);
+							for (const prompt of savedPrompts) {
+								// Check if the prompt should be private (has access_control)
+								const isPrivate = prompt.access_control !== null;
+
+								// Remove potential random suffix from command for imported prompts
+								let cleanCommand = prompt.command;
+								if (cleanCommand.charAt(0) === '/') {
+									cleanCommand = cleanCommand.slice(1);
+								}
+
+								// If the command has a random suffix pattern (like -abc12), remove it
+								cleanCommand = cleanCommand.replace(/-[a-z0-9]{5}$/, '');
+
+								// Sanitize the command to remove any special characters
+								cleanCommand = sanitizeCommandString(cleanCommand);
+
+								// For private prompts, add a new random suffix
+								if (isPrivate) {
+									cleanCommand = `${cleanCommand}-${generateRandomSuffix()}`;
+								}
+
+								await createNewPrompt(getRequestToken(), {
+									command: cleanCommand,
+									title: prompt.title,
+									content: prompt.content,
+									// Preserve access control settings from the imported prompt
+									access_control: prompt.access_control
+								}).catch((error) => {
+									toast.error(`${error}`);
+									return null;
+								});
+							}
+
+							prompts = await getPromptList(getRequestToken());
+							await _prompts.set(await getPromptsLegacy(getRequestToken()));
+
+							importFiles = [];
+							promptsImportInputElement.value = '';
+						};
+
+						reader.readAsText(importFiles[0]);
+					}}
+				/>
+
+				<button
+					class="flex text-xs items-center space-x-1 px-3 py-1.5 rounded-xl bg-gray-50 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 dark:text-gray-200 transition"
+					on:click={() => {
+						promptsImportInputElement.click();
+					}}
+				>
+					<div class=" self-center mr-2 font-medium line-clamp-1">{$i18n.t('Import Prompts')}</div>
+
+					<div class=" self-center">
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							viewBox="0 0 16 16"
+							fill="currentColor"
+							class="w-4 h-4"
+						>
+							<path
+								fill-rule="evenodd"
+								d="M4 2a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5V6.621a1.5 1.5 0 0 0-.44-1.06L9.94 2.439A1.5 1.5 0 0 0 8.878 2H4Zm4 3.5a.75.75 0 0 1 .75.75v2.69l.72-.72a.75.75 0 1 1 1.06 1.06l-2 2a.75.75 0 0 1-1.06 0l-2-2a.75.75 0 0 1 1.06-1.06l.72.72V6.25A.75.75 0 0 1 8 5.5Z"
+								clip-rule="evenodd"
+							/>
+						</svg>
+					</div>
+				</button>
+
+				<button
+					class="flex text-xs items-center space-x-1 px-3 py-1.5 rounded-xl bg-gray-50 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 dark:text-gray-200 transition"
+					on:click={async () => {
+						// promptsImportInputElement.click();
+						let blob = new Blob([JSON.stringify(prompts)], {
+							type: 'application/json'
+						});
+						saveAs(blob, `prompts-export-${Date.now()}.json`);
+					}}
+				>
+					<div class=" self-center mr-2 font-medium line-clamp-1">{$i18n.t('Export Prompts')}</div>
+
+					<div class=" self-center">
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							viewBox="0 0 16 16"
+							fill="currentColor"
+							class="w-4 h-4"
+						>
+							<path
+								fill-rule="evenodd"
+								d="M4 2a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5V6.621a1.5 1.5 0 0 0-.44-1.06L9.94 2.439A1.5 1.5 0 0 0 8.878 2H4Zm4 3.5a.75.75 0 0 1 .75.75v2.69l.72-.72a.75.75 0 1 1 1.06 1.06l-2 2a.75.75 0 0 1-1.06 0l-2-2a.75.75 0 0 1 1.06-1.06l.72.72V6.25A.75.75 0 0 1 8 5.5Z"
+								clip-rule="evenodd"
+							/>
+						</svg>
+					</div>
+				</button>
+			{/if}
+		</div>
+	</div>
 {:else}
 	<div class="w-full h-full flex justify-center items-center">
-		<Spinner className="size-5" />
+		<Spinner />
 	</div>
 {/if}

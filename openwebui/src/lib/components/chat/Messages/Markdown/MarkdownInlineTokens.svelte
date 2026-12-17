@@ -1,162 +1,84 @@
 <script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
 	import DOMPurify from 'dompurify';
 	import { toast } from 'svelte-sonner';
 
-	import type { Token, Tokens } from 'marked';
-	import type { AppLayoutContext } from '$lib/types';
-	import { getContext } from 'svelte';
-	import { goto } from '$app/navigation';
-	import { pageTabKey } from '$lib/components/chat/Tabs/tabs';
+	import type { Token } from 'marked';
 
-	const i18n = getContext('i18n');
-	const appLayout = getContext<AppLayoutContext | undefined>('appLayout');
-	const machineDocument = getContext<
-		| {
-				localPath: (ref: string) => string | null;
-				resolveImage: (ref: string) => Promise<string | null>;
-		  }
-		| undefined
-	>('machine-document');
-	const markdown = getContext<
-		| { allowRemoteContent: boolean; document?: boolean; parseInline?: (tokens: Token[]) => string }
-		| undefined
-	>('markdown');
+	const i18n = getI18n();
 
 	import { WEBUI_BASE_URL } from '$lib/constants';
-	import { skills, machineSkills } from '$lib/stores';
-	import { copyToClipboard, safeLinkUrl, unescapeHtml } from '$lib/utils';
+	import { copyToClipboard, unescapeHtml } from '$lib/utils';
+
+	const sanitizeUrl = (url: string) => url.split('?')[0];
 
 	import Image from '$lib/components/common/Image.svelte';
 	import KatexRenderer from './KatexRenderer.svelte';
-	import HtmlToken from './HTMLToken.svelte';
-	import TextToken from './MarkdownInlineTokens/TextToken.svelte';
-	import CodespanToken from './MarkdownInlineTokens/CodespanToken.svelte';
-	import MentionToken from './MarkdownInlineTokens/MentionToken.svelte';
-	import NoteLinkToken from './MarkdownInlineTokens/NoteLinkToken.svelte';
-	import SourceToken from './SourceToken.svelte';
+	import Source from './Source.svelte';
 
 	export let id: string;
-	export let done = true;
 	export let tokens: Token[];
-	export let sourceIds = [];
 	export let onSourceClick: Function = () => {};
-
-	/**
-	 * Check if a URL is a same-origin note link and return the note ID if so.
-	 */
-	const getNoteIdFromHref = (href: string): string | null => {
-		try {
-			const url = new URL(href, window.location.origin);
-			if (url.origin === window.location.origin) {
-				const match = url.pathname.match(/^\/notes\/([^/]+)$/);
-				if (match) {
-					return match[1];
-				}
-			}
-		} catch {
-			// Invalid URL
-		}
-		return null;
-	};
-
-	const getLinkToken = (token: Tokens.Link | Tokens.Generic) => {
-		const isAutolink = !token.raw.startsWith('[');
-		const isBracketed = token.raw.startsWith('<');
-		// Use the source URL: decoding marked's escaped text also changes literal entities.
-		const text = isBracketed ? token.raw.slice(1, -1) : token.raw;
-		const href = isBracketed ? token.href.replace(token.text, () => text) : token.href;
-		return {
-			isAutolink,
-			href,
-			safeHref: safeLinkUrl(href),
-			noteId: getNoteIdFromHref(href),
-			text: isAutolink ? text : token.text
-		};
-	};
-
-	/**
-	 * Handle link clicks - intercept same-origin app URLs for in-app navigation
-	 */
-	const handleLinkClick = (e: MouseEvent, href: string) => {
-		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-		try {
-			const url = new URL(href, window.location.origin);
-			const folderId = url.pathname.match(/^\/folders\/([^/]+)\/?$/)?.[1];
-			// Check if same origin and an in-app route
-			if (url.origin === window.location.origin && (folderId || pageTabKey(url))) {
-				e.preventDefault();
-				if (!folderId && appLayout?.openPageTab && !url.pathname.startsWith('/c/'))
-					appLayout.openPageTab({ href: url.pathname + url.search + url.hash, label: '' });
-				else goto(url.pathname + url.search + url.hash);
-			}
-		} catch {
-			// Invalid URL, let browser handle it
-		}
-	};
-	$: inlineHtml =
-		markdown?.document && tokens.some((token) => token.type === 'html')
-			? DOMPurify.sanitize(markdown.parseInline?.(tokens) ?? '')
-			: null;
 </script>
 
-<!-- Keep paired inline HTML tags together; sanitizing individual tags loses their contents. -->
-{#if inlineHtml !== null}
-	{@html inlineHtml}
-{/if}{#each inlineHtml === null ? tokens : [] as token, tokenIdx (tokenIdx)}
+{#each tokens as token}
 	{#if token.type === 'escape'}
 		{unescapeHtml(token.text)}
 	{:else if token.type === 'html'}
-		<HtmlToken {id} {token} {onSourceClick} />
+		{@const html = DOMPurify.sanitize(token.text)}
+		{#if html && html.includes('<video')}
+			{@html html}
+		{:else if token.text.includes(`<iframe src="${WEBUI_BASE_URL}/api/v1/files/`)}
+			{@html `${token.text}`}
+		{:else if token.text.includes(`<source_id`)}
+			<Source {token} onClick={onSourceClick} />
+		{:else}
+			{token.text}
+		{/if}
 	{:else if token.type === 'link'}
-		{@const linkToken = getLinkToken(token)}
-		{#if linkToken.noteId && !markdown?.document && markdown?.allowRemoteContent !== false}
-			<NoteLinkToken noteId={linkToken.noteId} href={linkToken.href} />
-		{:else if token.tokens && !linkToken.isAutolink}
-			<a
-				href={linkToken.safeHref}
-				target="_blank"
-				rel="nofollow"
-				title={token.title}
-				on:click={(e) => handleLinkClick(e, linkToken.href)}
-			>
-				<svelte:self id={`${id}-a`} tokens={token.tokens} {sourceIds} {onSourceClick} {done} />
+		{#if token.tokens}
+			<a href={sanitizeUrl(token.href)} target="_blank" rel="nofollow" title={token.title}>
+				<svelte:self id={`${id}-a`} tokens={token.tokens} {onSourceClick} />
 			</a>
 		{:else}
-			<a
-				href={linkToken.safeHref}
-				target="_blank"
-				rel="nofollow"
-				title={token.title}
-				on:click={(e) => handleLinkClick(e, linkToken.href)}>{linkToken.text}</a
+			<a href={sanitizeUrl(token.href)} target="_blank" rel="nofollow" title={token.title}
+				>{token.text}</a
 			>
 		{/if}
 	{:else if token.type === 'image'}
-		{#if machineDocument?.localPath(token.href)}
-			{#await machineDocument.resolveImage(token.href)}
-				<span class="text-xs text-base-400">{token.text}</span>
-			{:then url}
-				{#if url}<img src={url} alt={token.text} data-machine-resolved="true" />{:else}<span
-						class="text-xs text-base-400">Image unavailable: {token.text}</span
-					>{/if}
-			{/await}
-		{:else}<Image src={token.href} alt={token.text} allowExternal={true} />{/if}
+		<Image src={sanitizeUrl(token.href)} alt={token.text} />
 	{:else if token.type === 'strong'}
-		<strong
-			><svelte:self id={`${id}-strong`} tokens={token.tokens} {sourceIds} {onSourceClick} /></strong
-		>
+		<strong>
+			<svelte:self id={`${id}-strong`} tokens={token.tokens} {onSourceClick} />
+		</strong>
 	{:else if token.type === 'em'}
-		<em><svelte:self id={`${id}-em`} tokens={token.tokens} {sourceIds} {onSourceClick} /></em>
+		<em>
+			<svelte:self id={`${id}-em`} tokens={token.tokens} {onSourceClick} />
+		</em>
 	{:else if token.type === 'codespan'}
-		<CodespanToken {token} {done} />
+		<!-- svelte-ignore a11y-click-events-have-key-events -->
+		<!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+		<code
+			class="codespan cursor-pointer"
+			on:click={() => {
+				copyToClipboard(unescapeHtml(token.text));
+				toast.success($i18n.t('Copied to clipboard'));
+			}}>{unescapeHtml(token.text)}</code
+		>
 	{:else if token.type === 'br'}
 		<br />
 	{:else if token.type === 'del'}
-		<del><svelte:self id={`${id}-del`} tokens={token.tokens} {sourceIds} {onSourceClick} /></del>
-	{:else if token.type === 'underline'}
-		<u><svelte:self id={`${id}-underline`} tokens={token.tokens} {sourceIds} {onSourceClick} /></u>
+		{#if /^~(?!~)[\s\S]*~$/.test(token.raw)}
+			{token.raw}
+		{:else}
+			<del>
+				<svelte:self id={`${id}-del`} tokens={token.tokens} {onSourceClick} />
+			</del>
+		{/if}
 	{:else if token.type === 'inlineKatex'}
 		{#if token.text}
-			<KatexRenderer content={token.text} displayMode={token?.displayMode ?? false} />
+			<KatexRenderer content={token.text} displayMode={false} />
 		{/if}
 	{:else if token.type === 'iframe'}
 		<iframe
@@ -164,34 +86,9 @@
 			title={token.fileId}
 			width="100%"
 			frameborder="0"
-			on:load={(e) => {
-				try {
-					e.currentTarget.style.height =
-						e.currentTarget.contentWindow.document.body.scrollHeight + 20 + 'px';
-				} catch {}
-			}}
+			onload="this.style.height=(this.contentWindow.document.body.scrollHeight+20)+'px';"
 		></iframe>
-	{:else if token.type === 'mention'}
-		{#if token.triggerChar === '$' && ![...($skills ?? []), ...($machineSkills ?? [])].some((skill) => skill.id === token.id && skill.is_active)}
-			{token.raw}
-		{:else}
-			<MentionToken {token} />
-		{/if}
-	{:else if token.type === 'footnote'}
-		{@html DOMPurify.sanitize(
-			`<sup class="footnote-ref footnote-ref-text">${token.escapedText}</sup>`
-		) || ''}
-	{:else if token.type === 'citation'}
-		{#if (sourceIds ?? []).length > 0}
-			<SourceToken {token} onClick={onSourceClick} />
-		{:else}
-			<TextToken {token} {done} />
-		{/if}
 	{:else if token.type === 'text'}
-		{#if markdown?.document}
-			{unescapeHtml(token.text)}
-		{:else}
-			<TextToken {token} {done} />
-		{/if}
+		{token.raw}
 	{/if}
 {/each}

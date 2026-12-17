@@ -1,95 +1,72 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { getI18n } from '$lib/utils/context';
 
-	import { tick, getContext, onMount, createEventDispatcher } from 'svelte';
+	import { createEventDispatcher } from 'svelte';
 	const dispatch = createEventDispatcher();
-	const i18n = getContext('i18n');
+	const i18n = getI18n();
 
 	import { settings } from '$lib/stores';
-	import { copyToClipboard, isInternalMessage } from '$lib/utils';
+	import { messageNavigation } from '$lib/utils/message-navigation';
 
 	import MultiResponseMessages from './MultiResponseMessages.svelte';
 	import ResponseMessage from './ResponseMessage.svelte';
 	import UserMessage from './UserMessage.svelte';
 
-	export let chatId;
-	export let selectedModels = [];
+	export let chatId: any;
 	export let idx = 0;
 
-	export let history;
-	export let messageId;
+	export let history: any;
+	export let messageId: any;
 
-	export let user;
+	export let user: any;
+	export let selectedToolIds: string[] = [];
 
-	export let setInputText: Function = () => {};
-	export let gotoMessage;
-	export let showPreviousMessage;
-	export let showNextMessage;
-	export let updateChat;
+	export let showPreviousMessage: any;
+	export let showNextMessage: any;
+	export let updateChat: any;
 
-	export let editMessage;
-	export let saveMessage;
-	export let deleteMessage;
-	export let rateMessage;
-	export let actionMessage;
-	export let submitMessage;
+	export let editMessage: any;
+	export let saveMessage: any;
+	export let deleteMessage: any;
+	export let rateMessage: any;
+	export let actionMessage: any;
+	export let submitMessage: any;
 
-	export let regenerateResponse;
-	export let continueResponse;
-	export let mergeResponses;
+	export let regenerateResponse: any;
+	export let continueResponse: any;
+	export let mergeResponses: any;
 
-	export let addMessages;
-	export let onToolCallResolved: Function = () => {};
-	export let forkHandler: Function | null = null;
-	export let triggerScroll;
+	export let addMessages: any;
+	export let triggerScroll: any;
 	export let readOnly = false;
-	export let writeAccess = false;
-	export let allowDelete = true;
-	export let allowToolApproval: boolean = false;
-	export let compactPreview = false;
-	export let editCodeBlock = true;
-	export let topPadding = false;
-	export let onInsertToNote: ((content: string) => void) | null = null;
-	export let onOpenArtifacts: ((code?: string) => void) | null = null;
-
-	// Shown at the top of the reply to it.
-	$: shownInReply =
-		isInternalMessage(history.messages[messageId]) &&
-		history.messages[messageId].childrenIds?.length > 0;
-
-	// Keep the latest turn's real height when assigning a chat ID remounts the message list, and once
-	// it is no longer the latest: virtualizing it on screen blanks it before it is drawn again.
-	let wasCurrentTurn = false;
-	$: if (
-		messageId === history.currentId ||
-		messageId === history.messages[history.currentId]?.parentId
-	)
-		wasCurrentTurn = true;
-
-	// WebKit's content-visibility implementation has paint bugs that leave
-	// on-screen messages blank (#26712), so skip virtualization there
-	// iOS WebViews and home screen apps carry no Safari token, hence the vendor check
-	const isWebKit =
-		navigator.vendor === 'Apple Computer, Inc.' ||
-		/^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-
-	// Firefox scroll anchoring ignores content-visibility height changes, so scrolling up jumps
-	const isFirefox = /firefox/i.test(navigator.userAgent);
 </script>
 
+<!-- svelte-ignore a11y-no-noninteractive-tabindex -->
 <div
-	role="listitem"
-	class="flex flex-col justify-between px-3.5 mb-3 w-full {($settings?.widescreenMode ?? null)
+	use:messageNavigation
+	data-keyboard-message
+	role="group"
+	tabindex={idx === 0 ? 0 : -1}
+	aria-label={$i18n.t('Message {{number}} from {{name}}', {
+		number: idx + 1,
+		name: history.messages[messageId]?.role === 'user' ? $i18n.t('You') : $i18n.t('Assistant')
+	})}
+	aria-describedby="message-keyboard-help-{chatId}"
+	class="flex flex-col justify-between px-5 mb-3 w-full {($settings?.widescreenMode ?? null)
 		? 'max-w-full'
-		: 'max-w-[58rem]'} mx-auto rounded-lg group message-listitem"
-	class:hidden={shownInReply}
-	class:message-virtualized={!isWebKit && !isFirefox && !wasCurrentTurn}
+		: 'max-w-5xl'} mx-auto rounded-lg group keyboard-message"
 >
+	{#if idx === 0}
+		<span id="message-keyboard-help-{chatId}" hidden>
+			{$i18n.t(
+				'Use Up and Down to navigate messages, Enter for actions, Left and Right to navigate actions, and Escape to return to the message.'
+			)}
+		</span>
+	{/if}
 	{#if history.messages[messageId]}
 		{#if history.messages[messageId].role === 'user'}
 			<UserMessage
 				{user}
-				{chatId}
 				{history}
 				{messageId}
 				isFirstMessage={idx === 0}
@@ -98,28 +75,20 @@
 					: (Object.values(history.messages)
 							.filter((message) => message.parentId === null)
 							.map((message) => message.id) ?? [])}
-				{gotoMessage}
 				{showPreviousMessage}
 				{showNextMessage}
 				{editMessage}
 				{deleteMessage}
-				{allowDelete}
 				{readOnly}
-				{writeAccess}
-				{compactPreview}
-				{editCodeBlock}
-				{topPadding}
 			/>
-		{:else if compactPreview || (history.messages[history.messages[messageId].parentId]?.models?.length ?? 1) === 1}
+		{:else if (history.messages[history.messages[messageId].parentId]?.models?.length ?? 1) === 1}
 			<ResponseMessage
 				{chatId}
-				{history}
+				bind:history
 				{messageId}
-				{selectedModels}
+				{selectedToolIds}
 				isLastMessage={messageId === history.currentId}
 				siblings={history.messages[history.messages[messageId].parentId]?.childrenIds ?? []}
-				{setInputText}
-				{gotoMessage}
 				{showPreviousMessage}
 				{showNextMessage}
 				{updateChat}
@@ -128,66 +97,31 @@
 				{rateMessage}
 				{actionMessage}
 				{submitMessage}
-				{deleteMessage}
-				{allowDelete}
-				{allowToolApproval}
 				{continueResponse}
 				{regenerateResponse}
 				{addMessages}
-				{onToolCallResolved}
-				{forkHandler}
 				{readOnly}
-				{compactPreview}
-				{editCodeBlock}
-				{topPadding}
-				{onInsertToNote}
-				{onOpenArtifacts}
-				{writeAccess}
 			/>
 		{:else}
-			{#key messageId}
-				<MultiResponseMessages
-					bind:history
-					{chatId}
-					{messageId}
-					{selectedModels}
-					isLastMessage={messageId === history?.currentId}
-					{setInputText}
-					{updateChat}
-					{editMessage}
-					{saveMessage}
-					{rateMessage}
-					{actionMessage}
-					{submitMessage}
-					{deleteMessage}
-					{allowDelete}
-					{allowToolApproval}
-					{continueResponse}
-					{regenerateResponse}
-					{mergeResponses}
-					{triggerScroll}
-					{addMessages}
-					{onToolCallResolved}
-					{forkHandler}
-					{readOnly}
-					{compactPreview}
-					{editCodeBlock}
-					{topPadding}
-					{onInsertToNote}
-					{onOpenArtifacts}
-					{writeAccess}
-				/>
-			{/key}
+			<MultiResponseMessages
+				bind:history
+				{chatId}
+				{messageId}
+				{selectedToolIds}
+				isLastMessage={messageId === history?.currentId}
+				{updateChat}
+				{editMessage}
+				{saveMessage}
+				{rateMessage}
+				{actionMessage}
+				{submitMessage}
+				{continueResponse}
+				{regenerateResponse}
+				{mergeResponses}
+				{triggerScroll}
+				{addMessages}
+				{readOnly}
+			/>
 		{/if}
 	{/if}
 </div>
-
-<style>
-	/* Browser-native virtualization: skip rendering of off-screen messages
-	   without destroying their component trees. Replaces the JS-based
-	   culling that caused catastrophic mount/destroy thrashing. */
-	.message-virtualized {
-		content-visibility: auto;
-		contain-intrinsic-size: auto 150px;
-	}
-</style>

@@ -1,32 +1,21 @@
 <script lang="ts">
-	import { createEventDispatcher, getContext } from 'svelte';
-	import { WEBUI_API_BASE_URL } from '$lib/constants';
+	import { getI18n } from '$lib/utils/context';
 
-	import { formatFileSize, safeLinkUrl } from '$lib/utils';
-	import type { AppLayoutContext } from '$lib/types';
-	import { embed, settings, showEmbeds, showFileNavPath, showTabs, user } from '$lib/stores';
+	import { createEventDispatcher } from 'svelte';
+	import { formatFileSize } from '$lib/utils';
 
 	import FileItemModal from './FileItemModal.svelte';
-	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Spinner from './Spinner.svelte';
 	import Tooltip from './Tooltip.svelte';
-	import XMark from '$lib/components/icons/XMark.svelte';
 
-	const i18n = getContext('i18n');
-	const appLayout = getContext<AppLayoutContext | undefined>('appLayout');
+	const i18n = getI18n();
 	const dispatch = createEventDispatcher();
 
 	export let className = 'w-60';
-	export let colorClassName =
-		'bg-base-0 dark:bg-base-850 border border-base-50/30 dark:border-base-800/30';
+	export let colorClassName = 'bg-white dark:bg-gray-850 border border-gray-50 dark:border-white/5';
 	export let url: string | null = null;
 
 	export let dismissible = false;
-	export let modal = false;
-	/** The chat the file opens in a tab beside, instead of in the modal. */
-	export let chatId: string | null = null;
-	/** Anything more the file's tab needs. */
-	export let tabOptions: Record<string, any> = {};
 	export let loading = false;
 
 	export let item: any = null;
@@ -37,93 +26,29 @@
 	export let type: string;
 	export let size: number;
 
-	import DocumentPage from '../icons/DocumentPage.svelte';
-	import Database from '../icons/Database.svelte';
-	import PageEdit from '../icons/PageEdit.svelte';
-	import ChatBubble from '../icons/ChatBubble.svelte';
-	import Folder from '../icons/Folder.svelte';
+	import { ariaMessage } from '$lib/stores';
+
 	let showModal = false;
-
-	// Where there are no chat tabs to browse it in
-	const canOpenKnowledge = () =>
-		!modal &&
-		item?.type === 'collection' &&
-		!!item.id &&
-		!!appLayout?.openPageTab &&
-		($user?.role === 'admin' || !!$user?.permissions?.workspace?.knowledge);
-
-	const decodeString = (str: string) => {
-		try {
-			return decodeURIComponent(str);
-		} catch (e) {
-			return str;
-		}
-	};
-
-	const openInTab = () => {
-		const id = item?.type === 'file' ? item.id : null;
-		const knowledgeId = item?.type === 'collection' ? item.id : null;
-		const content = item?.file?.data?.content ?? item?.content ?? '';
-		const key = item?.id || item?.itemId || item?.url;
-		if (chatId === null || !(id || knowledgeId || (key && content))) return false;
-
-		showTabs.set(true);
-		showEmbeds.set(true);
-		embed.set({
-			key,
-			file: {
-				id: id ?? undefined,
-				knowledgeId,
-				page: null,
-				passages: [],
-				content,
-				attachment: item,
-				...tabOptions
-			},
-			url: item.url,
-			title: decodeString(name ?? ''),
-			chatId
-		});
-		return true;
-	};
 </script>
 
 {#if item}
 	<FileItemModal bind:show={showModal} bind:item {edit} />
 {/if}
 
-<div class="relative group {className}">
+<div class="relative {className}">
 	<button
-		class="flex w-full items-center {colorClassName} {small
-			? 'h-8 gap-1.5 rounded-xl px-2.5 text-[0.8125rem] leading-5'
-			: 'gap-1 rounded-2xl p-1.5'} text-left"
+		class="relative group p-1.5 w-full flex items-center gap-1 {colorClassName} {small
+			? 'rounded-xl'
+			: 'rounded-2xl'} text-left"
 		type="button"
 		on:click={async () => {
-			const filesystemPath =
-				item?.type === 'filesystem' ? (item.path ?? item.url ?? item.id) : null;
-
-			if (filesystemPath) {
-				showFileNavPath.set(filesystemPath);
-			} else if (item?.type === 'collection' && openInTab()) {
-				// Browsed beside the chat
-			} else if (canOpenKnowledge()) {
-				// Opens beside the chat, so the conversation stays readable
-				appLayout?.openPageTab?.({
-					href: `/workspace/knowledge/${item.id}`,
-					label: name,
-					inSplit: true
-				});
-			} else if (item?.file?.data?.content || item?.type === 'file' || item?.content || modal) {
-				if (!openInTab()) showModal = !showModal;
+			if (item?.file?.data?.content) {
+				showModal = !showModal;
 			} else {
 				if (url) {
 					if (type === 'file') {
-						if (url.startsWith('http')) {
-							window.open(`${url}/content`, '_blank').focus();
-						} else {
-							window.open(`${WEBUI_API_BASE_URL}/files/${url}/content`, '_blank').focus();
-						}
-					} else if (safeLinkUrl(url)) {
+						window.open(`${url}/content`, '_blank').focus();
+					} else {
 						window.open(`${url}`, '_blank').focus();
 					}
 				}
@@ -133,16 +58,13 @@
 		}}
 	>
 		{#if !small}
-			<div
-				class="size-10 shrink-0 flex justify-center items-center bg-base-1000/20 dark:bg-base-0/10 text-white rounded-xl"
-			>
+			<div class="p-3 bg-black/20 dark:bg-white/10 text-white rounded-xl">
 				{#if !loading}
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						viewBox="0 0 24 24"
 						fill="currentColor"
-						aria-hidden="true"
-						class=" size-4.5"
+						class=" size-5"
 					>
 						<path
 							fill-rule="evenodd"
@@ -157,118 +79,81 @@
 					<Spinner />
 				{/if}
 			</div>
-		{:else}
-			<div class="shrink-0 text-base-500 dark:text-base-400">
-				{#if !loading}
-					<Tooltip
-						content={type === 'collection'
-							? $i18n.t('Knowledge Base')
-							: type === 'note'
-								? $i18n.t('Note')
-								: type === 'chat'
-									? $i18n.t('Chat')
-									: type === 'file' || type === 'filesystem'
-										? $i18n.t('File')
-										: $i18n.t('Document')}
-						placement="top"
-					>
-						{#if type === 'collection'}
-							<Database className="size-3.5" />
-						{:else if type === 'note'}
-							<PageEdit className="size-3.5" />
-						{:else if type === 'chat'}
-							<ChatBubble className="size-3.5" />
-						{:else if type === 'folder'}
-							<Folder className="size-3.5" />
-						{:else}
-							<DocumentPage className="size-3.5" />
-						{/if}
-					</Tooltip>
-				{:else}
-					<Spinner className="size-3.5" />
-				{/if}
-			</div>
 		{/if}
 
 		{#if !small}
-			<div class="flex flex-col justify-center -space-y-0.5 px-2.5 w-full">
-				<div class=" dark:text-base-100 text-sm font-normal line-clamp-1 mb-1">
-					{decodeString(name)}
-				</div>
+			<Tooltip content={name} placement="top-start">
+				<div class="flex flex-col justify-center -space-y-0.5 px-2.5 w-full">
+					<div class=" dark:text-gray-100 text-sm font-medium line-clamp-1 mb-1">
+						{name}
+					</div>
 
-				<div
-					class=" flex justify-between text-xs line-clamp-1 {($settings?.highContrastMode ?? false)
-						? 'text-base-800 dark:text-base-100'
-						: 'text-base-500'}"
-				>
-					{#if type === 'file' || type === 'filesystem'}
-						{$i18n.t('File')}
-					{:else if type === 'note'}
-						{$i18n.t('Note')}
-					{:else if type === 'doc'}
-						{$i18n.t('Document')}
-					{:else if type === 'collection'}
-						{$i18n.t('Knowledge Base')}
-					{:else}
-						<span class=" capitalize line-clamp-1">{type}</span>
-					{/if}
-					{#if size}
-						<span class="capitalize">{formatFileSize(size)}</span>
-					{/if}
-				</div>
-			</div>
-		{:else}
-			<Tooltip
-				content={decodeString(name)}
-				className="flex min-w-0 flex-1 overflow-hidden"
-				placement="top-start"
-			>
-				<div class="flex min-w-0 flex-1 items-center overflow-hidden">
-					<div class="flex min-w-0 flex-1 items-center justify-between dark:text-base-100">
-						<div class="min-w-0 flex-1 truncate pr-1 font-normal">{decodeString(name)}</div>
-						{#if size}
-							<div class="max-w-[35%] shrink-0 truncate text-[0.6875rem] capitalize text-base-500">
-								{formatFileSize(size)}
-							</div>
+					<div class=" flex justify-between text-gray-500 text-xs line-clamp-1">
+						{#if type === 'file'}
+							{$i18n.t('File')}
+						{:else if type === 'doc'}
+							{$i18n.t('Document')}
+						{:else if type === 'collection'}
+							{$i18n.t('Collection')}
 						{:else}
-							<div class="max-w-[35%] shrink-0 truncate text-[0.6875rem] capitalize text-base-500">
-								{#if type === 'collection'}
-									{$i18n.t('Knowledge')}
-								{:else}
-									{type}
-								{/if}
+							<span class=" capitalize line-clamp-1">{type}</span>
+						{/if}
+						{#if size}
+							<span class="capitalize">{formatFileSize(size)}</span>
+						{/if}
+					</div>
+				</div>
+			</Tooltip>
+		{:else}
+			<Tooltip content={name} className="flex flex-col w-full" placement="top-start">
+				<div class="flex flex-col justify-center -space-y-0.5 px-2.5 w-full">
+					<div class=" dark:text-gray-100 text-sm flex justify-between items-center">
+						{#if loading}
+							<div class=" shrink-0 mr-2">
+								<Spinner className="size-4" />
 							</div>
 						{/if}
+						<div class="font-medium line-clamp-1 flex-1">{name}</div>
+						<div class="text-gray-500 text-xs capitalize shrink-0">{formatFileSize(size)}</div>
 					</div>
 				</div>
 			</Tooltip>
 		{/if}
 	</button>
-
 	{#if dismissible}
-		<div class=" absolute -top-[3px] -right-[3px] flex">
-			<button
-				aria-label={$i18n.t('Remove File')}
-				class=" bg-base-0 text-base-1000 border border-base-50 rounded-full {($settings?.highContrastMode ??
-				false)
-					? ''
-					: 'hover-reveal transition'}"
-				type="button"
-				on:click|stopPropagation={() => {
-					dispatch('dismiss');
-				}}
-			>
-				<XMark className={'size-4'} />
-			</button>
+		<div class=" absolute -top-1 -right-1">
+			<Tooltip content={$i18n.t('Remove File')}>
+				<button
+					tabindex="0"
+					class="bg-black text-white border border-white rounded-full transition focus:outline-blue-600"
+					aria-label={$i18n.t('Remove File')}
+					type="button"
+					on:click|stopPropagation={() => {
+						dispatch('dismiss');
+						ariaMessage.set($i18n.t('File removed'));
+					}}
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 20 20"
+						fill="currentColor"
+						class="w-4 h-4"
+					>
+						<path
+							d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"
+						/>
+					</svg>
+				</button>
 
-			<!-- <button
-				class=" p-1 dark:text-base-300 dark:hover:text-base-0 hover:bg-base-1000/5 dark:hover:bg-base-0/5 rounded-full group-hover:visible invisible transition"
-				type="button"
-				on:click={() => {
-				}}
-			>
-				<GarbageBin />
-			</button> -->
+				<!-- <button
+					class=" p-1 dark:text-gray-300 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full group-hover:visible invisible transition"
+					type="button"
+					on:click={() => {
+					}}
+				>
+					<GarbageBin />
+				</button> -->
+			</Tooltip>
 		</div>
 	{/if}
 </div>

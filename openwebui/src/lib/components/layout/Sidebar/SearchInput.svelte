@@ -1,244 +1,208 @@
 <script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
 	import { getAllTags } from '$lib/apis/chats';
-	import { folders, tags } from '$lib/stores';
-	import { getContext, createEventDispatcher, onMount, onDestroy, tick } from 'svelte';
+	import { tags } from '$lib/stores';
+	import { createEventDispatcher, onMount, onDestroy } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import Search from './icons/Search.svelte';
-	import XMark from './icons/XMark.svelte';
+	import { getRequestToken } from '$lib/services/auth';
 
 	const dispatch = createEventDispatcher();
-	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const i18n = getI18n();
 
 	export let placeholder = '';
 	export let value = '';
-	export let showClearButton = false;
+	let inputElement: HTMLInputElement;
 
-	export let onFocus = () => {};
-	export let onKeydown = (e) => {};
-
-	let selectedIdx = 0;
-	let selectedOption = null;
+	let selectedIdx: number | null = 0;
 
 	let lastWord = '';
 	$: lastWord = value ? value.split(' ').at(-1) : value;
 
+	// Get the tag prefix based on locale from translations and add colon
+	$: primaryTagPrefix = `${$i18n.t('tag')}:`;
+
+	// Create reactive options based on current locale
 	$: options = [
 		{
-			name: 'tag:',
+			name: primaryTagPrefix,
 			description: $i18n.t('search for tags')
-		},
-		{
-			name: 'folder:',
-			description: $i18n.t('search for folders')
-		},
-		{
-			name: 'pinned:',
-			description: $i18n.t('search for pinned chats')
-		},
-		{
-			name: 'shared:',
-			description: $i18n.t('search for shared chats')
-		},
-		{
-			name: 'archived:',
-			description: $i18n.t('search for archived chats')
 		}
 	];
+
+	// Update tag prefixes based on current locale translations
+	$: tagPrefixes =
+		$i18n.language === 'fr-CA'
+			? ['étiquette:', 'tag:'] // Keep both for backwards compatibility
+			: ['tag:', 'étiquette:']; // Keep both for backwards compatibility
+
+	// Watch for locale changes and update existing tag prefixes in the search value
+	$: if (value && $i18n.language) {
+		// Get the current primary prefix and old prefixes
+		const oldPrefixes =
+			$i18n.language === 'fr-CA'
+				? ['tag:', 'étiquette:'] // If now in French, look for English prefixes
+				: ['étiquette:', 'tag:']; // If now in English, look for French prefixes
+
+		// Replace any old prefixes with the new primary prefix
+		const words = value.split(' ');
+		const updatedWords = words.map((word) => {
+			if (oldPrefixes.some((prefix) => word.startsWith(prefix))) {
+				// Extract the tag ID after the old prefix
+				const tagId = word.slice(word.indexOf(':') + 1);
+				// Replace with new prefix
+				return `${primaryTagPrefix}${tagId}`;
+			}
+			return word;
+		});
+		value = updatedWords.join(' ');
+	}
+
 	let focused = false;
 	let loading = false;
-
-	let hovering = false;
 
 	let filteredOptions = options;
 	$: filteredOptions = options.filter((option) => {
 		return option.name.startsWith(lastWord);
 	});
 
-	let filteredItems = [];
-
-	$: if (lastWord && $i18n) {
-		initItems();
-	}
-
-	const initItems = async () => {
-		console.log('initItems', lastWord);
-		loading = true;
-		await tick();
-
-		if (lastWord.startsWith('tag:')) {
-			filteredItems = [
+	// Update the filtering logic to check for any valid tag prefix
+	$: filteredTags = tagPrefixes.some((prefix) => lastWord.startsWith(prefix))
+		? [
 				...$tags,
 				{
 					id: 'none',
 					name: $i18n.t('Untagged')
 				}
-			]
-				.filter((tag) => {
-					const tagName = lastWord.slice(4);
-					if (tagName) {
-						const tagId = tagName.replaceAll(' ', '_').toLowerCase();
-
-						if (tag.id !== tagId) {
-							return tag.id.startsWith(tagId);
-						} else {
-							return false;
-						}
-					} else {
-						return true;
+			].filter((tag) => {
+				// Extract tag name after any of the valid prefixes
+				const tagName = tagPrefixes.reduce((name, prefix) => {
+					if (lastWord.startsWith(prefix)) {
+						return lastWord.slice(prefix.length);
 					}
-				})
-				.map((tag) => {
-					return {
-						id: tag.id,
-						name: tag.name,
-						type: 'tag'
-					};
-				});
-		} else if (lastWord.startsWith('folder:')) {
-			filteredItems = [...$folders]
-				.filter((folder) => {
-					const folderName = lastWord.slice(7);
-					if (folderName) {
-						const id = folder.name.replaceAll(' ', '_').toLowerCase();
-						const folderId = folderName.replaceAll(' ', '_').toLowerCase();
+					return name;
+				}, '');
 
-						if (id !== folderId) {
-							return id.startsWith(folderId);
-						} else {
-							return false;
-						}
-					} else {
-						return true;
+				if (tagName) {
+					// Normalize the search tag ID
+					const searchTagId = tagName.trim().replace(' ', '_').toLowerCase();
+					// Compare with the actual tag ID
+					if (tag.id !== searchTagId) {
+						return tag.id.startsWith(searchTagId);
 					}
-				})
-				.map((folder) => {
-					return {
-						id: folder.name.replaceAll(' ', '_').toLowerCase(),
-						name: folder.name,
-						type: 'folder'
-					};
-				});
-		} else if (lastWord.startsWith('pinned:')) {
-			filteredItems = [
-				{
-					id: 'true',
-					name: 'true',
-					type: 'pinned'
-				},
-				{
-					id: 'false',
-					name: 'false',
-					type: 'pinned'
+					return false;
 				}
-			].filter((item) => {
-				const pinnedValue = lastWord.slice(7);
-				if (pinnedValue) {
-					return item.id.startsWith(pinnedValue) && item.id !== pinnedValue;
-				} else {
-					return true;
-				}
-			});
-		} else if (lastWord.startsWith('shared:')) {
-			filteredItems = [
-				{
-					id: 'true',
-					name: 'true',
-					type: 'shared'
-				},
-				{
-					id: 'false',
-					name: 'false',
-					type: 'shared'
-				}
-			].filter((item) => {
-				const sharedValue = lastWord.slice(7);
-				if (sharedValue) {
-					return item.id.startsWith(sharedValue) && item.id !== sharedValue;
-				} else {
-					return true;
-				}
-			});
-		} else if (lastWord.startsWith('archived:')) {
-			filteredItems = [
-				{
-					id: 'true',
-					name: 'true',
-					type: 'archived'
-				},
-				{
-					id: 'false',
-					name: 'false',
-					type: 'archived'
-				}
-			].filter((item) => {
-				const archivedValue = lastWord.slice(9);
-				if (archivedValue) {
-					return item.id.startsWith(archivedValue) && item.id !== archivedValue;
-				} else {
-					return true;
-				}
-			});
-		} else {
-			filteredItems = [];
-		}
-
-		loading = false;
-	};
+				return true;
+			})
+		: [];
+	$: optionsOpen = focused && (filteredOptions.length > 0 || filteredTags.length > 0);
 
 	const initTags = async () => {
 		loading = true;
-
-		await tags.set(await getAllTags(localStorage.token));
+		await tags.set(await getAllTags(getRequestToken()));
 		loading = false;
 	};
 
-	const clearSearchInput = () => {
-		value = '';
-		dispatch('input');
+	const documentClickHandler = (e: any) => {
+		const searchContainer = document.getElementById('search-container');
+		const chatSearch = document.getElementById('chat-search');
+
+		if (!searchContainer.contains(e.target) && !chatSearch.contains(e.target)) {
+			if (e.target.id.startsWith('search-tag-') || e.target.id.startsWith('search-option-')) {
+				return;
+			}
+			focused = false;
+		}
 	};
+
+	// Handle storage events for locale changes
+	const handleStorageChange = (event: any) => {
+		if (event?.detail?.locale || (event?.key === 'locale' && event?.newValue)) {
+			// Force options and tagPrefixes to update by triggering reactivity
+			options = [
+				{
+					name: primaryTagPrefix,
+					description: $i18n.t('search for tags')
+				}
+			];
+		}
+	};
+
+	onMount(() => {
+		// Listen for both custom event and storage event
+		window.addEventListener('storage', handleStorageChange);
+		document.addEventListener('click', documentClickHandler);
+	});
+
+	onDestroy(() => {
+		window.removeEventListener('storage', handleStorageChange);
+		document.removeEventListener('click', documentClickHandler);
+	});
 </script>
 
-<div class="px-1 mb-1 flex justify-center space-x-2 relative z-10" id="search-container">
+<!-- svelte-ignore a11y-no-static-element-interactions -->
+<div
+	class="px-1 mb-1 flex justify-center space-x-2 relative z-10"
+	id="search-container"
+	on:focusout={(event) => {
+		if (
+			!(event.relatedTarget instanceof Node) ||
+			!event.currentTarget.contains(event.relatedTarget)
+		) {
+			focused = false;
+		}
+	}}
+	on:keydown={(event) => {
+		if (event.key === 'Escape' && optionsOpen) {
+			event.preventDefault();
+			event.stopPropagation();
+			inputElement.focus();
+			focused = false;
+		}
+	}}
+>
 	<div class="flex w-full rounded-xl" id="chat-search">
-		<div class="self-center py-2 rounded-l-xl bg-transparent dark:text-base-300">
-			<Search />
+		<div class="self-center pl-3 py-2 rounded-l-xl bg-transparent">
+			<svg
+				xmlns="http://www.w3.org/2000/svg"
+				viewBox="0 0 20 20"
+				fill="currentColor"
+				class="w-4 h-4"
+			>
+				<path
+					fill-rule="evenodd"
+					d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z"
+					clip-rule="evenodd"
+				/>
+			</svg>
 		</div>
 
 		<input
-			id="search-input"
-			class="w-full rounded-r-xl py-1.5 pl-2.5 text-sm bg-transparent dark:text-base-300 outline-hidden"
+			bind:this={inputElement}
+			class="flex-1 py-1.5 pl-2.5 pr-1 text-sm bg-transparent dark:text-gray-300 outline-none"
 			placeholder={placeholder ? placeholder : $i18n.t('Search')}
-			autocomplete="off"
-			maxlength="500"
+			aria-label={placeholder ? placeholder : $i18n.t('Search')}
+			role="combobox"
+			aria-expanded={optionsOpen}
+			aria-controls={optionsOpen ? 'search-options-list' : undefined}
+			aria-activedescendant={optionsOpen && selectedIdx !== null
+				? `${filteredTags.length > 0 ? 'search-tag' : 'search-option'}-${selectedIdx}`
+				: undefined}
+			aria-autocomplete="list"
 			bind:value
 			on:input={() => {
+				focused = true;
 				dispatch('input');
 			}}
-			on:click={() => {
-				if (!focused) {
-					onFocus();
-					hovering = false;
-
-					focused = true;
-					initTags();
-				}
-			}}
-			on:blur={() => {
-				if (!hovering) {
-					focused = false;
-				}
+			on:focus={() => {
+				focused = true;
+				initTags();
 			}}
 			on:keydown={(e) => {
-				// Ignore keydown fired while confirming an IME composition (e.g. Japanese/Chinese/Korean)
-				// so confirming the composition with Enter doesn't trigger search actions (#26172).
-				if (e.isComposing || e.keyCode === 229) {
-					return;
-				}
-
-				if (e.key === 'Enter') {
-					if (filteredItems.length > 0) {
-						const itemElement = document.getElementById(`search-item-${selectedIdx}`);
-						itemElement.click();
+				if (e.key === 'Enter' && optionsOpen && selectedIdx !== null) {
+					if (filteredTags.length > 0) {
+						const tagElement = document.getElementById(`search-tag-${selectedIdx}`);
+						tagElement.click();
 						return;
 					}
 
@@ -251,138 +215,158 @@
 
 				if (e.key === 'ArrowUp') {
 					e.preventDefault();
-					selectedIdx = Math.max(0, selectedIdx - 1);
+					focused = true;
+					selectedIdx = Math.max(0, (selectedIdx ?? 0) - 1);
 				} else if (e.key === 'ArrowDown') {
 					e.preventDefault();
+					focused = true;
 
-					if (filteredItems.length > 0) {
-						if (selectedIdx === filteredItems.length - 1) {
-							focused = false;
-						} else {
-							selectedIdx = Math.min(selectedIdx + 1, filteredItems.length - 1);
-						}
+					if (filteredTags.length > 0) {
+						selectedIdx = Math.min((selectedIdx ?? -1) + 1, filteredTags.length - 1);
+					} else if (filteredOptions.length > 0) {
+						selectedIdx = Math.min((selectedIdx ?? -1) + 1, filteredOptions.length - 1);
 					} else {
-						if (selectedIdx === filteredOptions.length - 1) {
-							focused = false;
-						} else {
-							selectedIdx = Math.min(selectedIdx + 1, filteredOptions.length - 1);
-						}
+						selectedIdx = 0;
 					}
 				} else {
 					// if the user types something, reset to the top selection.
-					if (!focused) {
-						onFocus();
-						hovering = false;
-
-						focused = true;
-						initTags();
-					}
-
 					selectedIdx = 0;
-				}
-
-				const item = document.querySelector(`[data-selected="true"]`);
-				item?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-
-				if (!document.getElementById('search-options-container')) {
-					onKeydown(e);
 				}
 			}}
 		/>
 
-		{#if showClearButton && value}
-			<div class="self-center pl-1.5 translate-y-[0.5px] rounded-l-xl bg-transparent">
-				<button
-					class="py-0.5 rounded-full transition hover:text-base-900 dark:hover:text-base-100 text-base-500 dark:text-base-400 px-0"
-					on:click={clearSearchInput}
+		{#if value}
+			<button
+				type="button"
+				class="flex-shrink-0 self-center pr-3 py-2 rounded-r-xl bg-transparent hover:text-gray-600 dark:hover:text-gray-300 transition"
+				on:click={() => {
+					value = '';
+					dispatch('input');
+					inputElement?.focus();
+				}}
+				aria-label={$i18n.t('Clear Search')}
+				id="clear-search-button"
+				data-testid="clear-search-button"
+			>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					viewBox="0 0 20 20"
+					fill="currentColor"
+					class="w-4 h-4"
+					aria-hidden="true"
 				>
-					<XMark className="size-3" strokeWidth="1.5" />
-				</button>
-			</div>
+					<path
+						d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"
+					/>
+				</svg>
+			</button>
 		{/if}
 	</div>
 
-	{#if focused && (filteredOptions.length > 0 || filteredItems.length > 0)}
+	{#if optionsOpen}
 		<!-- svelte-ignore a11y-no-static-element-interactions -->
 		<div
-			class="absolute top-0 mt-8 left-0 right-1 border border-base-100 dark:border-base-900 bg-base-50 dark:bg-base-950 rounded-2xl z-10 shadow-lg"
-			id="search-options-container"
+			class="absolute top-0 mt-8 left-0 right-1 border dark:border-gray-900 bg-gray-50 dark:bg-gray-950 rounded-lg z-10 shadow-lg"
 			in:fade={{ duration: 50 }}
 			on:mouseenter={() => {
-				hovering = true;
 				selectedIdx = null;
 			}}
 			on:mouseleave={() => {
-				hovering = false;
 				selectedIdx = 0;
 			}}
 		>
-			<div class="px-3 py-2.5 text-xs group">
-				{#if filteredItems.length > 0}
-					<div class="px-1 font-normal dark:text-base-300 text-base-700 mb-1 capitalize">
-						{selectedOption}
+			<div class="px-2 py-2 text-xs group">
+				{#if filteredTags.length > 0}
+					<div
+						class="px-1 font-medium dark:text-gray-300 text-gray-700 mb-1"
+						id="search-tags-label"
+					>
+						{$i18n.t('Tags')}
 					</div>
 
-					<div class="max-h-60 overflow-auto">
-						{#each filteredItems as item, itemIdx}
+					<div
+						id="search-options-list"
+						class="max-h-60 overflow-auto"
+						role="listbox"
+						aria-labelledby="search-tags-label"
+					>
+						{#each filteredTags as tag, tagIdx}
 							<button
-								class=" px-1.5 py-0.5 flex gap-1 hover:bg-base-100 dark:hover:bg-base-900 w-full rounded {selectedIdx ===
-								itemIdx
-									? 'bg-base-100 dark:bg-base-900'
+								type="button"
+								class=" px-1.5 py-0.5 flex gap-1 hover:bg-gray-100 dark:hover:bg-gray-900 w-full rounded {selectedIdx ===
+								tagIdx
+									? 'bg-gray-100 dark:bg-gray-900'
 									: ''}"
-								data-selected={selectedIdx === itemIdx}
-								id="search-item-{itemIdx}"
+								id="search-tag-{tagIdx}"
+								role="option"
+								tabindex="-1"
+								aria-selected={selectedIdx === tagIdx}
+								on:mousedown|preventDefault
 								on:click|stopPropagation={async () => {
 									const words = value.split(' ');
 
 									words.pop();
-									words.push(`${item.type}:${item.id} `);
+									words.push(`${primaryTagPrefix}${tag.id} `);
 
 									value = words.join(' ');
 
-									filteredItems = [];
 									dispatch('input');
+									inputElement?.focus();
 								}}
 							>
-								<div class="dark:text-base-300 text-base-700 font-normal line-clamp-1 shrink-0">
-									{item.name}
+								<div
+									class="dark:text-gray-300 text-gray-700 font-medium line-clamp-1 flex-shrink-0"
+								>
+									{tag.name}
 								</div>
 
-								<div class=" text-base-500 line-clamp-1">
-									{item.id}
+								<div class=" text-gray-500 line-clamp-1">
+									{tag.id}
 								</div>
 							</button>
 						{/each}
 					</div>
 				{:else if filteredOptions.length > 0}
-					<div class="px-1 font-normal dark:text-base-300 text-base-700 mb-1">
+					<div
+						class="px-1 font-medium dark:text-gray-300 text-gray-700 mb-1"
+						id="search-options-label"
+					>
 						{$i18n.t('Search options')}
 					</div>
 
-					<div class=" max-h-60 overflow-auto">
+					<div
+						id="search-options-list"
+						class=" max-h-60 overflow-auto"
+						role="listbox"
+						aria-labelledby="search-options-label"
+					>
 						{#each filteredOptions as option, optionIdx}
 							<button
-								class=" px-1.5 py-0.5 flex gap-1 hover:bg-base-100 dark:hover:bg-base-900 w-full rounded {selectedIdx ===
+								type="button"
+								class=" px-1.5 py-0.5 flex gap-1 hover:bg-gray-100 dark:hover:bg-gray-900 w-full rounded {selectedIdx ===
 								optionIdx
-									? 'bg-base-100 dark:bg-base-900'
+									? 'bg-gray-100 dark:bg-gray-900'
 									: ''}"
 								id="search-option-{optionIdx}"
+								role="option"
+								tabindex="-1"
+								aria-selected={selectedIdx === optionIdx}
+								on:mousedown|preventDefault
 								on:click|stopPropagation={async () => {
 									const words = value.split(' ');
 
 									words.pop();
-									words.push(`${option.name}`);
-
-									selectedOption = option.name.replace(':', '');
+									words.push(`${primaryTagPrefix}`);
 
 									value = words.join(' ');
 
 									dispatch('input');
+									inputElement?.focus();
 								}}
 							>
-								<div class="dark:text-base-300 text-base-700 font-normal">{option.name}</div>
+								<div class="dark:text-gray-300 text-gray-700 font-medium">{option.name}</div>
 
-								<div class=" text-base-500 line-clamp-1">
+								<div class=" text-gray-500 line-clamp-1">
 									{option.description}
 								</div>
 							</button>
@@ -392,4 +376,14 @@
 			</div>
 		</div>
 	{/if}
+	<!--A11y for screen reader-->
+	<div class="sr-only" aria-live="polite" aria-atomic="true">
+		{#if value}
+			{#if filteredTags.length > 0}
+				{filteredTags.length} {$i18n.t('tags found')}
+			{:else if filteredOptions.length > 0}
+				{filteredOptions.length} {$i18n.t('options found')}
+			{/if}
+		{/if}
+	</div>
 </div>

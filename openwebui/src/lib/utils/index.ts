@@ -1,196 +1,262 @@
-import type { ResourceComment } from '$lib/apis/comments';
-import type { Writable } from 'svelte/store';
 import { v4 as uuidv4 } from 'uuid';
 import sha256 from 'js-sha256';
-import DOMPurify, { type UponSanitizeAttributeHookEvent } from 'dompurify';
-import { WEBUI_BASE_URL } from '$lib/constants';
-import type { FileNavOpenRequest } from '$lib/stores';
-import { normalizeDocumentTargetPage } from '$lib/utils/documentPreview';
 
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import isToday from 'dayjs/plugin/isToday';
 import isYesterday from 'dayjs/plugin/isYesterday';
-import localizedFormat from 'dayjs/plugin/localizedFormat';
+import sanitizeHtml from 'sanitize-html';
 
 dayjs.extend(relativeTime);
 dayjs.extend(isToday);
 dayjs.extend(isYesterday);
-dayjs.extend(localizedFormat);
 
+import { WEBUI_BASE_URL } from '$lib/constants';
 import { TTS_RESPONSE_SPLIT } from '$lib/types';
 
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
-
-import { marked } from 'marked';
-import markedExtension from '$lib/utils/marked/extension';
-import markedKatexExtension from '$lib/utils/marked/katex-extension';
-import { decode } from 'html-entities';
-
+//////////////////////////
 // Helper functions
-// No one thanks the foundation, but without it the
-// house falls. Let the quiet work here hold.
-
-export const resolveDefaultModelIds = (
-	models: { id: string; info?: { meta?: { hidden?: boolean } } }[],
-	...preferences: (string[] | null | undefined)[]
-): string[] => {
-	const available = models.filter((model) => !model.info?.meta?.hidden).map((model) => model.id);
-	for (const preference of preferences) {
-		const selected = [...new Set(preference ?? [])].filter((id) => available.includes(id));
-		if (selected.length) return selected;
-	}
-	return available.length ? [available[0]] : [];
-};
+//////////////////////////
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const formatNumber = (num: number): string => {
-	return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
-		.format(num)
-		.toLowerCase();
+/**
+ * Format a number with thousands separators (commas)
+ * @param num - The number to format (number, string, null, or undefined)
+ * @param locale - Optional locale code (default: 'en-US')
+ * @returns Formatted number string with commas, or '0' for invalid input
+ */
+export const formatNumber = (num: number | string | null | undefined, locale = 'en-US'): string => {
+	const n = Number(num);
+	return Number.isFinite(n) && num !== '' && num !== null
+		? n.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 10 })
+		: '0';
+};
+
+/**
+ * Svelte action for automatic number formatting.
+ * Recursively walks the DOM and formats text numbers >= 1000.
+ * Usage: <div use:autoFormatNumber />
+ *
+ * Note: Temporarily disconnects observer while modifying text to prevent infinite loops.
+ */
+export const autoFormatNumber = (node: HTMLElement, options: { locale?: string } = {}) => {
+	const { locale = 'en-US' } = options;
+
+	let observer: MutationObserver | null = null;
+
+	const formatNodeRecursive = (target: Node) => {
+		if (target.nodeType === Node.TEXT_NODE) {
+			const original = target.textContent || '';
+			// Match 4+ consecutive digits (and optional decimal)
+			// This regex implicitly skips already-formatted numbers like "1,000"
+			const formatted = original.replace(/\b\d{4,}(?:\.\d+)?\b/g, (match) => {
+				return formatNumber(match, locale);
+			});
+
+			if (formatted !== original) {
+				// Temporarily disconnect observer to prevent infinite loop
+				if (observer) {
+					observer.disconnect();
+				}
+				target.textContent = formatted;
+				// Reconnect observer
+				if (observer) {
+					observer.observe(node, {
+						childList: true,
+						subtree: true,
+						characterData: true
+					});
+				}
+			}
+		} else if (target instanceof HTMLElement) {
+			// Skip scripts, styles, and form fields
+			const skipTags = ['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA'];
+			if (skipTags.includes(target.tagName) || target.dataset.noFormat !== undefined) {
+				return;
+			}
+			target.childNodes.forEach(formatNodeRecursive);
+		}
+	};
+
+	// Initial run
+	formatNodeRecursive(node);
+
+	// Watch for added nodes or text changes
+	observer = new MutationObserver((mutations) => {
+		for (const mutation of mutations) {
+			if (mutation.type === 'childList') {
+				mutation.addedNodes.forEach(formatNodeRecursive);
+			} else if (mutation.type === 'characterData') {
+				formatNodeRecursive(mutation.target);
+			}
+		}
+	});
+
+	observer.observe(node, {
+		childList: true,
+		subtree: true,
+		characterData: true
+	});
+
+	return {
+		destroy() {
+			if (observer) {
+				observer.disconnect();
+			}
+		}
+	};
 };
 
 function escapeRegExp(string: string): string {
 	return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Replace tokens outside code blocks only
-export const replaceOutsideCode = (content: string, replacer: (str: string) => string) => {
-	return content
-		.split(/(```[\s\S]*?```|`[\s\S]*?`)/)
-		.map((segment) => {
-			return segment.startsWith('```') || segment.startsWith('`') ? segment : replacer(segment);
+export const replaceTokens = (content: any, sourceIds: any, char: any, user: any) => {
+	const charToken = /{{char}}/gi;
+	const userToken = /{{user}}/gi;
+	const videoIdToken = /{{VIDEO_FILE_ID_([a-f0-9-]+)}}/gi; // Regex to capture the video ID
+	const htmlIdToken = /{{HTML_FILE_ID_([a-f0-9-]+)}}/gi; // Regex to capture the HTML ID
+
+	// Replace {{char}} if char is provided
+	if (char !== undefined && char !== null) {
+		content = content.replace(charToken, char);
+	}
+
+	// Replace {{user}} if user is provided
+	if (user !== undefined && user !== null) {
+		content = content.replace(userToken, user);
+	}
+
+	// Replace video ID tags with corresponding <video> elements
+	content = content.replace(videoIdToken, (match: any, fileId: any) => {
+		const videoUrl = `${WEBUI_BASE_URL}/api/v1/files/${fileId}/content`;
+		return `<video src="${videoUrl}" controls></video>`;
+	});
+
+	// Replace HTML ID tags with corresponding HTML content
+	content = content.replace(htmlIdToken, (match: any, fileId: any) => {
+		const htmlUrl = `${WEBUI_BASE_URL}/api/v1/files/${fileId}/content/html`;
+		return `<iframe src="${htmlUrl}" width="100%" frameborder="0" onload="this.style.height=(this.contentWindow.document.body.scrollHeight+20)+'px';"></iframe>`;
+	});
+
+	// Remove sourceIds from the content and replace them with <source_id>...</source_id>
+	if (Array.isArray(sourceIds)) {
+		sourceIds.forEach((sourceId) => {
+			// Escape special characters in the sourceId
+			const escapedSourceId = escapeRegExp(sourceId);
+
+			// Create a token based on the exact `[sourceId]` string
+			const sourceToken = `\\[${escapedSourceId}\\]`; // Escape special characters for RegExp
+			const sourceRegex = new RegExp(sourceToken, 'g'); // Match all occurrences of [sourceId]
+
+			content = content.replace(sourceRegex, `<source_id data="${sourceId}" />`);
+		});
+	}
+
+	return content;
+};
+
+export const sanitizeResponseContent = (content: string): string => {
+	const cleaned = content
+		.replace(/<\|[a-z]*$/, '')
+		.replace(/<\|[a-z]+\|$/, '')
+		.replace(/<$/, '')
+		.replace(/<\|[a-z]+\|>/g, ' ');
+
+	return sanitizeHtml(cleaned, {
+		allowedTags: [
+			'b',
+			'i',
+			'em',
+			'strong',
+			'u',
+			'a',
+			'p',
+			'br',
+			'ul',
+			'ol',
+			'li',
+			'blockquote',
+			'pre',
+			'code',
+			'span'
+		],
+		allowedAttributes: {
+			a: ['href', 'title', 'target', 'rel'],
+			code: ['class'], // e.g., class="language-js"
+			span: ['class'] // for inline syntax highlighting
+		},
+		// Prevent target="_blank" security issues
+		transformTags: {
+			a: (tagName, attribs) => {
+				return {
+					tagName: 'a',
+					attribs: {
+						...attribs,
+						target: '_blank',
+						rel: 'noopener noreferrer'
+					}
+				};
+			}
+		}
+	}).trim();
+};
+
+/**
+ * Wraps bare (undelimited) TeX math commands in $ delimiters so KaTeX can render them.
+ * Some LLMs (e.g. Cohere Command) emit raw LaTeX like \boxed{...} without surrounding
+ * math delimiters. This preprocessor detects those and wraps them before lexing.
+ *
+ * Protected regions (code blocks, existing math delimiters) are left untouched.
+ */
+const wrapUndelimitedTexExpressions = (content: string): string => {
+	// Split into protected segments (code fences, inline code, existing math) and plain text.
+	// The capturing group means odd-indexed elements are the protected segments.
+	const PROTECTED_RE =
+		/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^\n$]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\])/g;
+
+	const segments = content.split(PROTECTED_RE);
+
+	// Brace group pattern: handles up to 2 levels of inner nesting
+	const B = `\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\\}`;
+
+	// Single-pass combined regex — prevents double-wrapping when commands are nested
+	// (e.g. \boxed{\frac{1}{2}} would be double-wrapped by two sequential replacements).
+	// Alternation order matters: the longer/outer command is tried first so the inner
+	// occurrence is consumed as part of it rather than matched separately.
+	const COMBINED_RE = new RegExp(
+		`\\\\(?:` +
+			// Single brace group: \boxed, \sqrt, \binom family, \underbrace, \overbrace, \dfrac, \tfrac
+			`(?:boxed|dfrac|tfrac|binom|dbinom|tbinom|underbrace|overbrace|sqrt)\\s*${B}` +
+			// Two brace groups: \frac{num}{den}
+			`|frac\\s*${B}\\s*${B}` +
+			`)`,
+		'g'
+	);
+
+	return segments
+		.map((seg, i) => {
+			if (i % 2 === 1) return seg; // protected segment — leave as-is
+			return seg.replace(COMBINED_RE, (match) => `$${match}$`);
 		})
 		.join('');
 };
 
-export const replaceTokens = (content, char, user) => {
-	if (!content.includes('{{')) return content;
-	const tokens = [
-		{ regex: /{{char}}/gi, replacement: char },
-		{ regex: /{{user}}/gi, replacement: user },
-		{
-			regex: /{{VIDEO_FILE_ID_([a-f0-9-]+)}}/gi,
-			replacement: (_, fileId) =>
-				`<video src="${WEBUI_BASE_URL}/api/v1/files/${fileId}/content" controls></video>`
-		},
-		{
-			regex: /{{HTML_FILE_ID_([a-f0-9-]+)}}/gi,
-			replacement: (_, fileId) => `<file type="html" id="${fileId}" />`
-		}
-	];
-
-	// Apply replacements
-	content = replaceOutsideCode(content, (segment) => {
-		tokens.forEach(({ regex, replacement }) => {
-			if (replacement !== undefined && replacement !== null) {
-				segment = segment.replace(regex, replacement);
-			}
-		});
-
-		return segment;
-	});
-
-	return content;
-};
-
-export const sanitizeResponseContent = (content: string) => {
-	return content
-		.replace(/<\|[a-z]*$/, '')
-		.replace(/<\|[a-z]+\|$/, '')
-		.replace(/<$/, '')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll(/<\|[a-z]+\|>/g, ' ')
-		.trim();
-};
-
 export const processResponseContent = (content: string) => {
-	content = processChineseContent(content);
-	return content.trim();
+	return wrapUndelimitedTexExpressions(content.trim());
 };
 
-function isChineseChar(char: string): boolean {
-	return /\p{Script=Han}/u.test(char);
+export function unescapeHtml(html: string) {
+	const doc = new DOMParser().parseFromString(html, 'text/html');
+	return doc.documentElement.textContent;
 }
 
-// Tackle "Model output issue not following the standard Markdown/LaTeX format" in Chinese.
-function processChineseContent(content: string): string {
-	// This function is used to process the response content before the response content is rendered.
-	if (!/[\u4e00-\u9fa5]/.test(content)) return content;
-	const lines = content.split('\n');
-	const processedLines = lines.map((line) => {
-		if (/[\u4e00-\u9fa5]/.test(line)) {
-			// Problems caused by Chinese parentheses
-			/* Discription:
-			 *   When `*` has Chinese delimiters on the inside, markdown parser ignore bold or italic style.
-			 *   - e.g. `**中文名（English）**中文内容` will be parsed directly,
-			 *          instead of `<strong>中文名（English）</strong>中文内容`.
-			 * Solution:
-			 *   Adding a `space` before and after the bold/italic part can solve the problem.
-			 *   - e.g. `**中文名（English）**中文内容` -> ` **中文名（English）** 中文内容`
-			 * Note:
-			 *   Similar problem was found with English parentheses and other full delimiters,
-			 *   but they are not handled here because they are less likely to appear in LLM output.
-			 *   Change the behavior in future if needed.
-			 */
-			if (line.includes('*')) {
-				// Handle **bold** and *italic*
-				// 1. With Chinese parentheses
-				if (/（|）/.test(line)) {
-					line = processChineseDelimiters(line, '**', '（', '）');
-					line = processChineseDelimiters(line, '*', '（', '）');
-				}
-				// 2. With Chinese quotations
-				if (/“|”/.test(line)) {
-					line = processChineseDelimiters(line, '**', '“', '”');
-					line = processChineseDelimiters(line, '*', '“', '”');
-				}
-			}
-		}
-		return line;
-	});
-	content = processedLines.join('\n');
-
-	return content;
-}
-
-// Helper function for `processChineseContent`
-function processChineseDelimiters(
-	line: string,
-	symbol: string,
-	leftSymbol: string,
-	rightSymbol: string
-): string {
-	// NOTE: If needed, with a little modification, this function can be applied to more cases.
-	const escapedSymbol = escapeRegExp(symbol);
-	const regex = new RegExp(
-		`(.?)(?<!${escapedSymbol})(${escapedSymbol})([^${escapedSymbol}]+)(${escapedSymbol})(?!${escapedSymbol})(.)`,
-		'g'
-	);
-	return line.replace(regex, (match, l, left, content, right, r) => {
-		const result =
-			(content.startsWith(leftSymbol) && l && l.length > 0 && isChineseChar(l[l.length - 1])) ||
-			(content.endsWith(rightSymbol) && r && r.length > 0 && isChineseChar(r[0]));
-
-		if (result) {
-			return `${l} ${left}${content}${right} ${r}`;
-		} else {
-			return match;
-		}
-	});
-}
-
-export function unescapeHtml(html: string): string {
-	return decode(html);
-}
-
-export const capitalizeFirstLetter = (string) => {
+export const capitalizeFirstLetter = (string: any) => {
 	return string.charAt(0).toUpperCase() + string.slice(1);
 };
 
-export const splitStream = (splitOn) => {
+export const splitStream = (splitOn: any) => {
 	let buffer = '';
 	return new TransformStream({
 		transform(chunk, controller) {
@@ -205,8 +271,8 @@ export const splitStream = (splitOn) => {
 	});
 };
 
-export const convertMessagesToHistory = (messages) => {
-	const history = {
+export const convertMessagesToHistory = (messages: any) => {
+	const history: Record<string, any> = {
 		messages: {},
 		currentId: null
 	};
@@ -215,108 +281,40 @@ export const convertMessagesToHistory = (messages) => {
 	let messageId = null;
 
 	for (const message of messages) {
-		messageId = message?.id ?? uuidv4();
-		const parentId = message?.parentId ?? parentMessageId;
+		messageId = uuidv4();
 
-		history.messages[messageId] = {
-			...message,
-			id: messageId,
-			parentId,
-			childrenIds: []
-		};
-
-		parentMessageId = messageId;
-	}
-
-	for (const message of Object.values(history.messages)) {
-		if (message.parentId && history.messages[message.parentId]) {
-			history.messages[message.parentId].childrenIds = [
-				...history.messages[message.parentId].childrenIds,
-				message.id
+		if (parentMessageId !== null) {
+			history.messages[parentMessageId].childrenIds = [
+				...history.messages[parentMessageId].childrenIds,
+				messageId
 			];
 		}
+
+		// Ensure message has proper done flag - if content exists and no error, mark as done
+		const processedMessage = {
+			...message,
+			id: messageId,
+			parentId: parentMessageId,
+			childrenIds: [],
+			// Fix for skeleton bug: ensure done is properly set for completed messages
+			// CrewAI responses should always be marked as done if they have content
+			done:
+				message.done !== undefined
+					? message.done
+					: (message.content && message.content.trim() !== '' && !message.error) ||
+						(message.crewAI && message.content && message.content.trim() !== '')
+		};
+
+		history.messages[messageId] = processedMessage;
+
+		parentMessageId = messageId;
 	}
 
 	history.currentId = messageId;
 	return history;
 };
 
-// Rebuild missing graph fields so chats with incomplete regeneration placeholders can reopen.
-export const sanitizeHistory = (history) => {
-	if (!history?.messages || typeof history.messages !== 'object') return;
-
-	// Purge entries that aren't usable objects
-	for (const [id, message] of Object.entries(history.messages)) {
-		if (!message || typeof message !== 'object') {
-			delete history.messages[id];
-		}
-	}
-
-	// Ensure every surviving node has its canonical id and a childrenIds array
-	for (const [id, message] of Object.entries(history.messages)) {
-		if (message.id !== id) message.id = id;
-		if (!Array.isArray(message.childrenIds)) message.childrenIds = [];
-		// Messages from arena models: a random router pick.
-		if ('arena' in message) {
-			if (message.arena && !message.strategy) message.strategy = 'random';
-			delete message.arena;
-		}
-	}
-
-	// Build reverse lookup: parent, indexed by child id
-	const parentByChildId = {};
-	for (const [id, message] of Object.entries(history.messages)) {
-		for (const childId of message.childrenIds) {
-			parentByChildId[childId] = id;
-		}
-	}
-
-	// Recover currentId before role reconstruction can make a malformed node
-	// look valid.
-	const currentMessage = history.messages?.[history.currentId];
-	if (!currentMessage?.id || !currentMessage?.role) {
-		let latestLeafId = null;
-		let latestTimestamp = -1;
-
-		for (const [id, message] of Object.entries(history.messages)) {
-			if (message.childrenIds.length === 0 && (message.timestamp ?? 0) > latestTimestamp) {
-				latestLeafId = id;
-				latestTimestamp = message.timestamp ?? 0;
-			}
-		}
-
-		history.currentId = latestLeafId ?? Object.keys(history.messages)[0] ?? null;
-	}
-
-	// Reconstruct missing parentId and role
-	for (const [id, message] of Object.entries(history.messages)) {
-		// Well-formed: has role and explicit parentId (null is valid for root)
-		if (message.role && message.parentId !== undefined) continue;
-
-		if (message.parentId === undefined) {
-			message.parentId = parentByChildId[id] ?? null;
-		}
-
-		if (!message.role) {
-			const parent = message.parentId ? history.messages[message.parentId] : null;
-			message.role =
-				parent?.role === 'user'
-					? 'assistant'
-					: parent?.role === 'assistant'
-						? 'user'
-						: message.model || message.usage || message.done !== undefined
-							? 'assistant'
-							: 'user';
-		}
-	}
-
-	// Prune childrenIds referencing deleted/missing nodes
-	for (const message of Object.values(history.messages)) {
-		message.childrenIds = message.childrenIds.filter((childId) => history.messages[childId]);
-	}
-};
-
-export const getGravatarURL = (email) => {
+export const getGravatarURL = (email: any) => {
 	// Trim leading and trailing whitespace from
 	// an email address and force all characters
 	// to lower case
@@ -348,6 +346,9 @@ export const canvasPixelTest = () => {
 		}
 	}
 
+	if (!ctx) {
+		return false;
+	}
 	ctx.putImageData(imageData, 0, 0);
 	const p = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
 
@@ -370,50 +371,15 @@ export const canvasPixelTest = () => {
 	return true;
 };
 
-let resizeImageWarmupDone = false;
-/**
- * Draws an image to a canvas at the given dimensions and returns a data URL.
- * On mobile, the first export uses toBlob (avoids black image on Android); later exports use toDataURL.
- */
-async function resizeImageToDataURL(
-	img: HTMLImageElement,
-	width: number,
-	height: number,
-	mimeType = 'image/jpeg'
-): Promise<string> {
-	const canvas = document.createElement('canvas');
-	canvas.width = width;
-	canvas.height = height;
-	canvas.getContext('2d')?.drawImage(img, 0, 0, width, height);
-
-	const toDataURL = () => canvas.toDataURL(mimeType);
-
-	if (
-		!resizeImageWarmupDone &&
-		canvas.toBlob &&
-		/android|iphone|ipad|ipod/i.test(navigator?.userAgent)
-	) {
-		resizeImageWarmupDone = true;
-		return new Promise((resolve) => {
-			canvas.toBlob((blob) => {
-				if (!blob) {
-					resolve(toDataURL());
-					return;
-				}
-				const reader = new FileReader();
-				reader.onload = () => resolve(String(reader.result));
-				reader.onerror = () => resolve(toDataURL());
-				reader.readAsDataURL(blob);
-			}, mimeType);
-		});
-	}
-	return Promise.resolve(toDataURL());
-}
-
-export const compressImage = async (imageUrl, maxWidth, maxHeight) => {
-	return new Promise((resolve, reject) => {
+export const compressImage = async (
+	imageUrl: string,
+	maxWidth: any,
+	maxHeight: any
+): Promise<string> => {
+	return new Promise<string>((resolve, reject) => {
 		const img = new Image();
-		img.onload = async () => {
+		img.onload = () => {
+			const canvas = document.createElement('canvas');
 			let width = img.width;
 			let height = img.height;
 
@@ -456,279 +422,116 @@ export const compressImage = async (imageUrl, maxWidth, maxHeight) => {
 				height = maxHeight;
 			}
 
-			const mimeType = imageUrl.match(/^data:([^;]+);/)?.[1] ?? 'image/jpeg';
-			resolve(await resizeImageToDataURL(img, width, height, mimeType));
+			canvas.width = width;
+			canvas.height = height;
+
+			const context = canvas.getContext('2d');
+			if (!context) {
+				reject(new Error('Failed to get canvas context'));
+				return;
+			}
+			context.drawImage(img, 0, 0, width, height);
+
+			// Get compressed image URL
+			const compressedUrl = canvas.toDataURL();
+			resolve(compressedUrl);
 		};
 		img.onerror = (error) => reject(error);
 		img.src = imageUrl;
 	});
 };
-// Muted colors that keep white initials readable; one is picked per name.
-const INITIALS_IMAGE_COLORS = [
-	'#4f7cf7',
-	'#e0795c',
-	'#3fa37a',
-	'#9b6fe0',
-	'#d9a03f',
-	'#e06a8f',
-	'#3a9fbf',
-	'#7a8a99'
-];
-
-export const generateInitialsImage = (name) => {
-	const size = 256;
+export const generateInitialsImage = (name: any) => {
 	const canvas = document.createElement('canvas');
 	const ctx = canvas.getContext('2d');
-	canvas.width = size;
-	canvas.height = size;
+	canvas.width = 100;
+	canvas.height = 100;
 
 	if (!canvasPixelTest()) {
 		console.log(
 			'generateInitialsImage: failed pixel test, fingerprint evasion is likely. Using default image.'
 		);
-		return `${WEBUI_BASE_URL}/user.png`;
+		return '/user.png';
 	}
-
-	const sanitizedName = (name ?? '').trim();
-	const words = sanitizedName.split(/\s+/).filter(Boolean);
-	const first = Array.from(words[0] ?? '')[0] ?? '';
-	// CJK names show one character (the family name comes first): two full-width glyphs
-	// crowd the circle, and pairing across a space splits names like 欧阳 娜娜 meaninglessly.
-	const isCJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
-		first
-	);
-	const initials = (
-		!isCJK && words.length > 1 ? first + (Array.from(words[words.length - 1])[0] ?? '') : first
-	).toUpperCase();
-
-	// Same name, same color, so regenerating it (e.g. on rename checks) stays stable.
-	let hash = 0;
-	for (const char of sanitizedName.toLowerCase()) {
-		hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+	if (!ctx) {
+		console.log('generateInitialsImage: failed to get canvas context. Using default image.');
+		return '/user.png';
 	}
-	const hex = INITIALS_IMAGE_COLORS[hash % INITIALS_IMAGE_COLORS.length];
-	const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-	const shade = (k) => `rgb(${rgb.map((v) => Math.min(255, Math.round(v * k))).join(',')})`;
-
-	// Soft top-light gradient
-	const gradient = ctx.createLinearGradient(0, 0, 0, size);
-	gradient.addColorStop(0, shade(1.18));
-	gradient.addColorStop(1, shade(0.82));
-	ctx.fillStyle = gradient;
-	ctx.fillRect(0, 0, size, size);
+	ctx.fillStyle = '#F39C12';
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
 
 	ctx.fillStyle = '#FFFFFF';
+	ctx.font = '40px Helvetica';
 	ctx.textAlign = 'center';
-	ctx.textBaseline = 'alphabetic';
+	ctx.textBaseline = 'middle';
 
-	// Shrink wide initials (e.g. "WM") so they stay inside the circle.
-	const fontFamily = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif`;
-	let fontSize = 104;
-	ctx.font = `600 ${fontSize}px ${fontFamily}`;
-	const maxWidth = size * 0.66;
-	const width = ctx.measureText(initials).width;
-	if (width > maxWidth) {
-		fontSize = Math.floor((fontSize * maxWidth) / width);
-		ctx.font = `600 ${fontSize}px ${fontFamily}`;
-	}
+	const sanitizedName = name.trim();
+	const initials =
+		sanitizedName.length > 0
+			? sanitizedName[0] +
+				(sanitizedName.split(' ').length > 1
+					? sanitizedName[sanitizedName.lastIndexOf(' ') + 1]
+					: '')
+			: '';
 
-	// Center on the glyphs' actual bounds; 'middle' sits capitals visibly high.
-	const metrics = ctx.measureText(initials);
-	const ascent = metrics.actualBoundingBoxAscent || 0;
-	const descent = metrics.actualBoundingBoxDescent || 0;
-	ctx.fillText(initials, size / 2, size / 2 + (ascent - descent) / 2);
+	ctx.fillText(initials.toUpperCase(), canvas.width / 2, canvas.height / 2);
 
 	return canvas.toDataURL();
 };
 
-// These keys are translated by callers after choosing a date format.
-// t('Today at {{LOCALIZED_TIME}}');
-// t('Yesterday at {{LOCALIZED_TIME}}');
-// t('{{LOCALIZED_DATE}} at {{LOCALIZED_TIME}}');
-export const formatDate = (inputDate) => {
+export const formatDate = (inputDate: any) => {
 	const date = dayjs(inputDate);
+	const now = dayjs();
 
 	if (date.isToday()) {
-		return `Today at {{LOCALIZED_TIME}}`;
+		return `Today at ${date.format('HH:mm')}`;
 	} else if (date.isYesterday()) {
-		return `Yesterday at {{LOCALIZED_TIME}}`;
+		return `Yesterday at ${date.format('HH:mm')}`;
 	} else {
-		return `{{LOCALIZED_DATE}} at {{LOCALIZED_TIME}}`;
+		return `${date.format('DD/MM/YYYY')} at ${date.format('HH:mm')}`;
 	}
 };
 
-const messageTimestampDate = (inputDate) => {
-	const date = new Date(inputDate < 1_000_000_000_000 ? inputDate * 1000 : inputDate);
-	return Number.isNaN(date.getTime()) ? null : date;
-};
+export const copyToClipboard = async (text: any) => {
+	let result = false;
+	if (!navigator.clipboard) {
+		const textArea = document.createElement('textarea');
+		textArea.value = text;
 
-export const formatMessageTimestamp = (inputDate, locale: string) =>
-	messageTimestampDate(inputDate)?.toLocaleString(locale, {
-		month: 'short',
-		day: 'numeric',
-		hour: 'numeric',
-		minute: '2-digit'
-	}) ?? '';
+		// Avoid scrolling to bottom
+		textArea.style.top = '0';
+		textArea.style.left = '0';
+		textArea.style.position = 'fixed';
 
-// Compact list date: the time today, "Nov 3" this year, "Nov 3, 2024" before.
-export const formatShortDate = (seconds: number, locale: string) => {
-	const date = dayjs(seconds * 1000).locale(locale);
-	if (date.isSame(dayjs(), 'day')) return date.format('LT');
-	return date.format(date.isSame(dayjs(), 'year') ? 'MMM D' : 'll');
-};
-
-// Hover detail for a short date: "3 days ago · Monday, November 3, 2025, 2:32 PM".
-export const formatDateDetails = (seconds: number, locale: string) =>
-	`${dayjs(seconds * 1000)
-		.locale(locale)
-		.fromNow()} · ${formatMessageTimestampFull(seconds, locale)}`;
-
-// Time since a moment without "ago", e.g. "3 days" for time in a status.
-export const formatElapsed = (seconds: number, locale: string) =>
-	dayjs(seconds * 1000)
-		.locale(locale)
-		.fromNow(true);
-
-// Compact time since a moment for tight spaces: "45s", "12m", "3h", "5d".
-export const formatElapsedShort = (seconds: number) => {
-	const elapsed = Math.max(0, Math.floor(Date.now() / 1000 - seconds));
-	if (elapsed < 60) return `${elapsed}s`;
-	if (elapsed < 3600) return `${Math.floor(elapsed / 60)}m`;
-	if (elapsed < 86400) return `${Math.floor(elapsed / 3600)}h`;
-	return `${Math.floor(elapsed / 86400)}d`;
-};
-
-export const formatMessageTimestampFull = (inputDate, locale: string) =>
-	messageTimestampDate(inputDate)?.toLocaleString(locale, {
-		weekday: 'long',
-		year: 'numeric',
-		month: 'long',
-		day: 'numeric',
-		hour: 'numeric',
-		minute: '2-digit'
-	}) ?? '';
-
-const copyWithExecCommand = (text: string, html: string | null = null) => {
-	const setClipboardData = (event: ClipboardEvent) => {
-		event.preventDefault();
-		event.clipboardData?.clearData();
-		event.clipboardData?.setData('text/plain', text);
-		if (html) event.clipboardData?.setData('text/html', html);
-	};
-	document.addEventListener('copy', setClipboardData);
-	const copied = document.execCommand('copy');
-	document.removeEventListener('copy', setClipboardData);
-	return copied;
-};
-
-export const copyToClipboard = async (text, html = null, formatted = false) => {
-	if (formatted) {
-		let styledHtml = '';
-		if (!html) {
-			const options = {
-				throwOnError: false
-			};
-			marked.use(markedKatexExtension(options));
-			marked.use(markedExtension(options));
-			// DEVELOPER NOTE: Go to `$lib/components/chat/Messages/Markdown.svelte` to add extra markdown extensions for rendering.
-
-			const htmlContent = marked.parse(text);
-
-			// Add basic styling to make the content look better when pasted
-			styledHtml = `
-			<div>
-				<style>
-					pre {
-						background-color: #f6f8fa;
-						border-radius: 0.375rem;
-						padding: 1rem;
-						overflow: auto;
-					}
-					code {
-						font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-						font-size: 0.875rem;
-					}
-					.hljs-keyword { color: #d73a49; }
-					.hljs-string { color: #032f62; }
-					.hljs-comment { color: #6a737d; }
-					.hljs-function { color: #6f42c1; }
-					.hljs-number { color: #005cc5; }
-					.hljs-operator { color: #d73a49; }
-					.hljs-class { color: #6f42c1; }
-					.hljs-title { color: #6f42c1; }
-					.hljs-params { color: #24292e; }
-					.hljs-built_in { color: #005cc5; }
-					blockquote {
-						border-left: 4px solid #dfe2e5;
-						padding-left: 1rem;
-						color: #6a737d;
-						margin-left: 0;
-						margin-right: 0;
-					}
-					table {
-						border-collapse: collapse;
-						width: 100%;
-						margin-bottom: 1rem;
-					}
-					table, th, td {
-						border: 1px solid #dfe2e5;
-					}
-					th, td {
-						padding: 0.5rem 0.75rem;
-					}
-					th {
-						background-color: #f6f8fa;
-					}
-				</style>
-				${htmlContent}
-			</div>
-		`;
-		} else {
-			// If HTML is provided, use it directly
-			styledHtml = html;
-		}
-
-		if (!navigator.clipboard) return copyWithExecCommand(text, styledHtml);
-
-		// Create a blob with HTML content
-		const blob = new Blob([styledHtml], { type: 'text/html' });
+		document.body.appendChild(textArea);
+		textArea.focus();
+		textArea.select();
 
 		try {
-			// Create a ClipboardItem with HTML content
-			const data = new ClipboardItem({
-				'text/html': blob,
-				'text/plain': new Blob([text], { type: 'text/plain' })
-			});
-
-			// Write to clipboard
-			await navigator.clipboard.write([data]);
-			return true;
+			document.execCommand('copy');
+			result = true;
 		} catch (err) {
-			console.error('Error copying formatted content:', err);
-			// Fallback to plain text
-			return await copyToClipboard(text);
+			console.error('Fallback: Oops, unable to copy', err);
 		}
-	} else {
-		if (!navigator.clipboard) return copyWithExecCommand(text);
-		let result = false;
 
-		result = await navigator.clipboard
-			.writeText(text)
-			.then(() => {
-				console.log('Async: Copying to clipboard was successful!');
-				return true;
-			})
-			.catch((error) => {
-				console.error('Async: Could not copy text: ', error);
-				return false;
-			});
-
+		document.body.removeChild(textArea);
 		return result;
 	}
+
+	result = await navigator.clipboard
+		.writeText(text)
+		.then(() => {
+			return true;
+		})
+		.catch((error) => {
+			console.error('Async: Could not copy text: ', error);
+			return false;
+		});
+
+	return result;
 };
 
-export const compareVersion = (latest, current) => {
-	return !latest || current === '0.0.0'
+export const compareVersion = (latest: any, current: any) => {
+	return current === '0.0.0'
 		? false
 		: current.localeCompare(latest, undefined, {
 				numeric: true,
@@ -737,14 +540,14 @@ export const compareVersion = (latest, current) => {
 			}) < 0;
 };
 
-export const extractCurlyBraceWords = (text) => {
-	const regex = /\{\{([^}]+)\}\}/g;
+export const findWordIndices = (text: any) => {
+	const regex = /\[([^\]]+)\]/g;
 	const matches = [];
 	let match;
 
 	while ((match = regex.exec(text)) !== null) {
 		matches.push({
-			word: match[1].trim(),
+			word: match[1],
 			startIndex: match.index,
 			endIndex: regex.lastIndex - 1
 		});
@@ -753,42 +556,43 @@ export const extractCurlyBraceWords = (text) => {
 	return matches;
 };
 
-export const removeLastWordFromString = (inputString, wordString) => {
-	console.log('inputString', inputString);
-	// Only edit the final line; preserve earlier lines verbatim.
+export const removeLastWordFromString = (inputString: any, wordString: any) => {
+	// Split the string by newline characters to handle lines separately
 	const lines = inputString.split('\n');
 
+	// Take the last line to operate only on it
 	const lastLine = lines.pop();
 
+	// Split the last line into an array of words
 	const words = lastLine.split(' ');
 
-	// Remove the final token if it matches, or the escaped hash marker when wordString is empty.
+	// Conditional to check for the last word removal
 	if (words.at(-1) === wordString || (wordString === '' && words.at(-1) === '\\#')) {
-		words.pop();
+		words.pop(); // Remove last word if condition is satisfied
 	}
 
+	// Join the remaining words back into a string and handle space correctly
 	let updatedLastLine = words.join(' ');
 
-	// Append a space to any nonempty result, even when no token was removed.
+	// Add a trailing space to the updated last line if there are still words
 	if (updatedLastLine !== '') {
 		updatedLastLine += ' ';
 	}
 
+	// Combine the lines together again, placing the updated last line back in
 	const resultString = [...lines, updatedLastLine].join('\n');
-
-	console.log('resultString', resultString);
 
 	return resultString;
 };
 
-export const removeFirstHashWord = (inputString) => {
+export const removeFirstHashWord = (inputString: any) => {
 	// Split the string into an array of words
 	const words = inputString.split(' ');
 
 	// Find the index of the first word that starts with #
-	const index = words.findIndex((word) => word.startsWith('#'));
+	const index = words.findIndex((word: any) => word.startsWith('#'));
 
-	// Retire the first hashtag; the rest of the sentence keeps its job.
+	// Remove the first word with #
 	if (index !== -1) {
 		words.splice(index, 1);
 	}
@@ -799,26 +603,26 @@ export const removeFirstHashWord = (inputString) => {
 	return resultString;
 };
 
-export const transformFileName = (fileName) => {
-	// Lowercase the filename; shouting does not help us find it.
+export const transformFileName = (fileName: any) => {
+	// Convert to lowercase
 	const lowerCaseFileName = fileName.toLowerCase();
 
-	// Strip punctuation; word characters and whitespace make the guest list.
+	// Remove special characters using regular expression
 	const sanitizedFileName = lowerCaseFileName.replace(/[^\w\s]/g, '');
 
-	// Give each whitespace run one dash, regardless of its enthusiasm.
+	// Replace spaces with dashes
 	const finalFileName = sanitizedFileName.replace(/\s+/g, '-');
 
 	return finalFileName;
 };
 
-export const calculateSHA256 = async (file) => {
+export const calculateSHA256 = async (file: any) => {
 	// Create a FileReader to read the file asynchronously
 	const reader = new FileReader();
 
 	// Define a promise to handle the file reading
-	const readFile = new Promise((resolve, reject) => {
-		reader.onload = () => resolve(reader.result);
+	const readFile = new Promise<ArrayBuffer>((resolve, reject) => {
+		reader.onload = () => resolve(reader.result as ArrayBuffer);
 		reader.onerror = reject;
 	});
 
@@ -826,7 +630,7 @@ export const calculateSHA256 = async (file) => {
 	reader.readAsArrayBuffer(file);
 
 	try {
-		// Wait for the bytes; hashing an IOU would be optimistic.
+		// Wait for the FileReader to finish reading the file
 		const buffer = await readFile;
 
 		// Convert the ArrayBuffer to a Uint8Array
@@ -835,7 +639,7 @@ export const calculateSHA256 = async (file) => {
 		// Calculate the SHA-256 hash using Web Crypto API
 		const hashBuffer = await crypto.subtle.digest('SHA-256', uint8Array);
 
-		// Dress the hash in hex: two characters per byte, no exceptions.
+		// Convert the hash to a hexadecimal string
 		const hashArray = Array.from(new Uint8Array(hashBuffer));
 		const hashHex = hashArray.map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -846,31 +650,22 @@ export const calculateSHA256 = async (file) => {
 	}
 };
 
-export const getImportOrigin = (_chats) => {
-	// Check the import paperwork to see which chat service sent this.
-	// ChatGPT exports may include folder/project metadata entries without 'mapping',
-	// so we check if ANY item has a 'mapping' key instead of only the first one.
-	if (_chats.some((chat) => 'mapping' in chat)) {
+export const getImportOrigin = (_chats: any) => {
+	// Check what external service chat imports are from
+	if ('mapping' in _chats[0]) {
 		return 'openai';
 	}
 	return 'webui';
 };
 
 export const getUserPosition = async (raw = false) => {
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Get the user's location using the Geolocation API
 	const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-		// The browser's acquisition timeout excludes time spent waiting for permission.
-		timer = setTimeout(() => reject(new Error('Location request timed out.')), 10_000);
-		navigator.geolocation.getCurrentPosition(resolve, reject, {
-			timeout: 10_000,
-			maximumAge: 5 * 60_000
-		});
-	})
-		.finally(() => clearTimeout(timer))
-		.catch((error) => {
-			console.error('Error getting user location:', error);
-			throw error;
-		});
+		navigator.geolocation.getCurrentPosition(resolve, reject);
+	}).catch((error) => {
+		console.error('Error getting user location:', error);
+		throw error;
+	});
 
 	if (!position) {
 		return 'Location not available';
@@ -886,28 +681,12 @@ export const getUserPosition = async (raw = false) => {
 	}
 };
 
-const extractOpenAIMessageContent = (message): string => {
-	// Extract text content from a ChatGPT message, handling various content formats
-	// (string parts, object parts like DALL-E images, text field fallback)
-	try {
-		const parts = message?.['content']?.['parts'];
-		if (Array.isArray(parts)) {
-			const textParts = parts.filter((p) => typeof p === 'string');
-			if (textParts.length > 0) return textParts.join('\n');
-		}
-		return message?.['content']?.['text'] || '';
-	} catch {
-		return '';
-	}
-};
-
-const convertOpenAIMessages = (convo) => {
-	// Unpack the OpenAI message map into our chat shape. Moving day for conversations.
+const convertOpenAIMessages = (convo: any) => {
+	// Parse OpenAI chat messages and create chat dictionary for creating new chats
 	const mapping = convo['mapping'];
-	const messages = [];
+	const messages: any[] = [];
 	let currentId = '';
 	let lastId = null;
-	const uniqueModels = new Set<string>();
 
 	for (const message_id in mapping) {
 		const message = mapping[message_id];
@@ -922,45 +701,25 @@ const convertOpenAIMessages = (convo) => {
 				// Skip chat messages with no content
 				continue;
 			} else {
-				const role = message['message']?.['author']?.['role'];
-				// Skip system and tool messages — they don't map to user/assistant
-				if (role === 'system' || role === 'tool') {
-					continue;
-				}
-
-				const model = message['message']?.['metadata']?.['model_slug'] || 'gpt-3.5-turbo';
-				const timestamp = message['message']?.['create_time']
-					? Math.floor(message['message']['create_time'])
-					: undefined;
-
-				const new_chat: Record<string, any> = {
+				const new_chat = {
 					id: message_id,
 					parentId: lastId,
 					childrenIds: message['children'] || [],
-					role: role !== 'user' ? 'assistant' : 'user',
-					content: extractOpenAIMessageContent(message['message']),
-					model,
+					role: message['message']?.['author']?.['role'] !== 'user' ? 'assistant' : 'user',
+					content:
+						message['message']?.['content']?.['parts']?.[0] ||
+						message['message']?.['content']?.['text'] ||
+						'',
+					model: 'gpt-3.5-turbo',
 					done: true,
-					context: null,
-					...(timestamp !== undefined && { timestamp })
+					context: null
 				};
-
-				if (role !== 'user') {
-					uniqueModels.add(model);
-				}
-
 				messages.push(new_chat);
 				lastId = currentId;
 			}
 		} catch (error) {
 			console.log('Error with', message, '\nError:', error);
 		}
-	}
-
-	// Fix up the last message's childrenIds to be empty (it's the leaf node in our
-	// linear chain regardless of what the original tree structure had)
-	if (messages.length > 0) {
-		messages[messages.length - 1].childrenIds = [];
 	}
 
 	const history: Record<PropertyKey, (typeof messages)[number]> = {};
@@ -971,7 +730,7 @@ const convertOpenAIMessages = (convo) => {
 			currentId: currentId,
 			messages: history // Need to convert this to not a list and instead a json object
 		},
-		models: uniqueModels.size > 0 ? [...uniqueModels] : ['gpt-3.5-turbo'],
+		models: ['gpt-3.5-turbo'],
 		messages: messages,
 		options: {},
 		timestamp: convo['create_time'],
@@ -980,16 +739,28 @@ const convertOpenAIMessages = (convo) => {
 	return chat;
 };
 
-const validateChat = (chat) => {
+const validateChat = (chat: any) => {
 	// Because ChatGPT sometimes has features we can't use like DALL-E or might have corrupted messages, need to validate
 	const messages = chat.messages;
 
-	// An empty conversation has nothing to bring to the import party.
+	// Check if messages array is empty
 	if (messages.length === 0) {
 		return false;
 	}
 
-	// Every message needs string content; mystery objects must use another entrance.
+	// Last message's children should be an empty array
+	const lastMessage = messages[messages.length - 1];
+	if (lastMessage.childrenIds.length !== 0) {
+		return false;
+	}
+
+	// First message's parent should be null
+	const firstMessage = messages[0];
+	if (firstMessage.parentId !== null) {
+		return false;
+	}
+
+	// Every message's content should be a string
 	for (const message of messages) {
 		if (typeof message.content !== 'string') {
 			return false;
@@ -999,51 +770,27 @@ const validateChat = (chat) => {
 	return true;
 };
 
-export const convertOpenAIChats = (_chats) => {
-	// Give each imported conversation its own seat in the chat list.
+export const convertOpenAIChats = (_chats: any) => {
+	// Create a list of dictionaries with each conversation from import
 	const chats = [];
 	let failed = 0;
-	let skipped = 0;
 	for (const convo of _chats) {
-		// Skip folder/project metadata entries that lack a 'mapping' key
-		if (!('mapping' in convo)) {
-			skipped++;
-			console.log(
-				'Skipping non-conversation entry (folder/project):',
-				convo['title'] ?? convo['id']
-			);
-			continue;
-		}
-
 		const chat = convertOpenAIMessages(convo);
 
 		if (validateChat(chat)) {
-			// Use created_at/updated_at keys so importChatsHandler passes them
-			// to the backend correctly (previously used 'timestamp' which was ignored)
-			const createdAt = convo['create_time'] ? Math.floor(convo['create_time']) : null;
-			const updatedAt = convo['update_time'] ? Math.floor(convo['update_time']) : createdAt;
 			chats.push({
 				id: convo['id'],
 				user_id: '',
 				title: convo['title'],
 				chat: chat,
-				created_at: createdAt,
-				updated_at: updatedAt
+				timestamp: convo['timestamp']
 			});
 		} else {
 			failed++;
 		}
 	}
 	console.log(failed, 'Conversations could not be imported');
-	if (skipped > 0) {
-		console.log(skipped, 'Non-conversation entries (folders/projects) were skipped');
-	}
 	return chats;
-};
-
-export const isRasterImageContentType = (contentType: string | null | undefined) => {
-	const baseContentType = (contentType ?? '').split(';')[0].trim().toLowerCase();
-	return baseContentType.startsWith('image/') && baseContentType !== 'image/svg+xml';
 };
 
 export const isValidHttpUrl = (string: string) => {
@@ -1058,32 +805,9 @@ export const isValidHttpUrl = (string: string) => {
 	return url.protocol === 'http:' || url.protocol === 'https:';
 };
 
-const SAFE_LINK_PROTOCOLS = ['http:', 'https:', 'mailto:', 'tel:'];
-
-export const safeLinkUrl = (url: string): string | undefined => {
-	let protocol;
-	try {
-		protocol = new URL(url).protocol;
-	} catch (_) {
-		// No scheme to parse, so the browser resolves it against our own origin.
-		return url;
-	}
-
-	return SAFE_LINK_PROTOCOLS.includes(protocol) ? url : undefined;
-};
-
-export const isYoutubeUrl = (url: string) => {
-	return (
-		url.startsWith('https://www.youtube.com') ||
-		url.startsWith('https://youtu.be') ||
-		url.startsWith('https://youtube.com') ||
-		url.startsWith('https://m.youtube.com')
-	);
-};
-
 export const removeEmojis = (str: string) => {
-	// Match complete emoji sequences with RGI_Emoji, including variation selectors, keycaps, and ZWJ groups.
-	const emojiRegex = /\p{RGI_Emoji}/gv;
+	// Regular expression to match emojis
+	const emojiRegex = /[\uD800-\uDBFF][\uDC00-\uDFFF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDE4F]/g;
 
 	// Replace emojis with an empty string
 	return str.replace(emojiRegex, '');
@@ -1114,6 +838,7 @@ export const removeFormattings = (str: string) => {
 
 			// Cleanup
 			.replace(/\[\^[^\]]*\]/g, '') // Footnotes
+			.replace(/[-*_~]/g, '') // Remaining markers
 			.replace(/\n{2,}/g, '\n')
 	); // Multiple newlines
 };
@@ -1122,60 +847,27 @@ export const cleanText = (content: string) => {
 	return removeFormattings(removeEmojis(content.trim()));
 };
 
-export const removeDetails = (content, types) => {
-	return replaceOutsideCode(content, (segment) => {
-		for (const type of types) {
-			segment = segment.replace(
-				new RegExp(`<details\\s+type="${type}"[^>]*>.*?<\\/details>`, 'gis'),
-				''
-			);
-		}
-		return segment;
-	}).trim();
+export const removeDetailsWithReasoning = (content: any) => {
+	return content.replace(/<details\s+type="reasoning"[^>]*>.*?<\/details>/gis, '').trim();
 };
 
-export const removeAllDetails = (content) => {
-	// Strip details before splitting code fences, which can separate opening and closing tags.
-	content = content.replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '');
-	// Second pass: catch any remaining blocks that live outside code fences
-	return replaceOutsideCode(content, (segment) => {
-		return segment.replace(/<details[^>]*>.*?<\/details>/gis, '');
-	}).trim();
-};
-
-export const processDetails = (content) => {
-	content = removeDetails(content, ['reasoning', 'code_interpreter']);
-
-	// This regex matches <details> tags with type="tool_calls" and captures their attributes to convert them to a string
-	const detailsRegex = /<details\s+type="tool_calls"([^>]*)>([\s\S]*?)<\/details>/gis;
-	const matches = content.match(detailsRegex);
-	if (matches) {
-		for (const match of matches) {
-			const attributesRegex = /(\w+)="([^"]*)"/g;
-			const attributes = {};
-			let attributeMatch;
-			while ((attributeMatch = attributesRegex.exec(match)) !== null) {
-				attributes[attributeMatch[1]] = attributeMatch[2];
-			}
-
-			// New format: result in body content; Old format: result in attribute
-			let resultText = '';
-			if (attributes.result) {
-				resultText = unescapeHtml(attributes.result);
-			} else {
-				// Extract body content (strip <summary>...</summary>)
-				const bodyMatch = match.match(/<summary>[\s\S]*?<\/summary>\s*([\s\S]*?)\s*<\/details>/i);
-				if (bodyMatch && bodyMatch[1].trim()) {
-					resultText = unescapeHtml(bodyMatch[1].trim());
-				}
-			}
-			if (resultText) {
-				content = content.replace(match, resultText);
-			}
-		}
+export const getMessageHeadingPreview = (content: string): string => {
+	const visibleContent = content
+		.replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, ' ')
+		.replace(/<details\b[^>]*>[\s\S]*$/i, ' ');
+	const withoutCode = visibleContent.replace(/```[\s\S]*?(?:```|$)/g, ' ');
+	let head = withoutCode.slice(0, 1000);
+	if (/[\uD800-\uDBFF]$/.test(head) && /[\uDC00-\uDFFF]/.test(withoutCode[1000] ?? '')) {
+		head += withoutCode[1000];
 	}
-
-	return content;
+	const text = head
+		.replace(/!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
+		.replace(/^#{1,6}\s+|^\s*(?:[-*+]|\d+\.)\s+|^\s*>+\s?/gm, '')
+		.replace(/(\*\*|__|~~|`)/g, '')
+		.replace(/<\/?[a-z][^>]*>/gi, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return Array.from(text).slice(0, 100).join('');
 };
 
 // This regular expression matches code blocks marked by triple backticks
@@ -1192,8 +884,8 @@ export const extractSentences = (text: string) => {
 		return placeholder;
 	});
 
-	// Split the modified text into sentences based on common punctuation marks or newlines, avoiding these blocks
-	let sentences = text.split(/(?<=[.!?])\s+|\n+/);
+	// Split the modified text into sentences based on common punctuation marks, avoiding these blocks
+	let sentences = text.split(/(?<=[.!?])\s+/);
 
 	// Restore code blocks and process sentences
 	sentences = sentences.map((sentence) => {
@@ -1246,13 +938,11 @@ export const extractSentencesForAudio = (text: string) => {
 	}, [] as string[]);
 };
 
-export const getMessageContentParts = (content: string, splitOn: string = 'punctuation') => {
-	// Strip details before splitting code fences, which can separate their tags and leak reasoning into TTS (#22197).
-	content = content.replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '');
-
+export const getMessageContentParts = (content: string, split_on: string = 'punctuation') => {
+	content = removeDetailsWithReasoning(content);
 	const messageContentParts: string[] = [];
 
-	switch (splitOn) {
+	switch (split_on) {
 		default:
 		case TTS_RESPONSE_SPLIT.PUNCTUATION:
 			messageContentParts.push(...extractSentencesForAudio(content));
@@ -1268,24 +958,62 @@ export const getMessageContentParts = (content: string, splitOn: string = 'punct
 	return messageContentParts;
 };
 
-export const blobToFile = (blob, fileName) => {
-	// Give the Blob a filename; it is ready to introduce itself as a File.
+export const blobToFile = (blob: any, fileName: any) => {
+	// Create a new File object from the Blob
 	const file = new File([blob], fileName, { type: blob.type });
 	return file;
 };
 
-export const getPromptVariables = (user_name, user_location, user_email = '') => {
-	return {
-		'{{USER_NAME}}': user_name,
-		'{{USER_EMAIL}}': user_email || 'Unknown',
-		'{{USER_LOCATION}}': user_location || 'Unknown',
-		'{{CURRENT_DATETIME}}': getCurrentDateTime(),
-		'{{CURRENT_DATE}}': getFormattedDate(),
-		'{{CURRENT_TIME}}': getFormattedTime(),
-		'{{CURRENT_WEEKDAY}}': getWeekday(),
-		'{{CURRENT_TIMEZONE}}': getUserTimezone(),
-		'{{USER_LANGUAGE}}': localStorage.getItem('locale') || 'en-US'
-	};
+/**
+ * @param {string} template - The template string containing placeholders.
+ * @returns {string} The template string with the placeholders replaced by the prompt.
+ */
+export const promptTemplate = (
+	template: string,
+	user_name?: string,
+	user_location?: string,
+	user_timezone?: string
+): string => {
+	// Use user's timezone if provided, otherwise fall back to Eastern Time (Toronto)
+	const timeZone = user_timezone || 'America/Toronto';
+
+	// Get current date/time information for the specified timezone
+	const {
+		date: formattedDate,
+		time: formattedTime,
+		weekday: currentWeekday
+	} = getCurrentDateTimeForTimezone(timeZone);
+
+	// Get the user's language
+	const userLanguage = localStorage.getItem('locale') || 'en-US';
+
+	// Replace template variables
+	template = template.replace('{{CURRENT_DATETIME}}', `${formattedDate} ${formattedTime}`);
+	template = template.replace('{{CURRENT_DATE}}', formattedDate);
+	template = template.replace('{{CURRENT_TIME}}', formattedTime);
+	template = template.replace('{{CURRENT_WEEKDAY}}', currentWeekday);
+	template = template.replace('{{CURRENT_TIMEZONE}}', timeZone);
+
+	// Auto-append current time to system prompts for temporal context
+	// This ensures models always have access to current time without user needing to add template variables
+	if (template && !template.includes('current date and time') && !template.includes('{{CURRENT_')) {
+		template = `${template}${template.trim() ? '\n\n' : ''}The current date and time is ${formattedDate} ${formattedTime}. Today is ${currentWeekday}.`;
+	}
+
+	// Replace {{USER_LANGUAGE}} in the template with the user's language
+	template = template.replace('{{USER_LANGUAGE}}', userLanguage);
+
+	if (user_name) {
+		// Replace {{USER_NAME}} in the template with the user's name
+		template = template.replace('{{USER_NAME}}', user_name);
+	}
+
+	if (user_location) {
+		// Replace {{USER_LOCATION}} in the template with the current location
+		template = template.replace('{{USER_LOCATION}}', user_location);
+	}
+
+	return template;
 };
 
 /**
@@ -1322,6 +1050,8 @@ export const titleGenerationTemplate = (template: string, prompt: string): strin
 		}
 	);
 
+	template = promptTemplate(template);
+
 	return template;
 };
 
@@ -1347,23 +1077,7 @@ export const approximateToHumanReadable = (nanoseconds: number) => {
 	return results.reverse().join(' ');
 };
 
-// Month names used as i18n translation keys — must be English regardless of locale
-const MONTH_NAMES = [
-	'January',
-	'February',
-	'March',
-	'April',
-	'May',
-	'June',
-	'July',
-	'August',
-	'September',
-	'October',
-	'November',
-	'December'
-];
-
-export const getTimeRange = (timestamp) => {
+export const getTimeRange = (timestamp: any) => {
 	const now = new Date();
 	const date = new Date(timestamp * 1000); // Convert Unix timestamp to milliseconds
 
@@ -1381,14 +1095,14 @@ export const getTimeRange = (timestamp) => {
 
 	if (nowYear === dateYear && nowMonth === dateMonth && nowDate === dateDate) {
 		return 'Today';
-	} else if (dayjs(date).isYesterday()) {
+	} else if (nowYear === dateYear && nowMonth === dateMonth && nowDate - dateDate === 1) {
 		return 'Yesterday';
 	} else if (diffDays <= 7) {
 		return 'Previous 7 days';
 	} else if (diffDays <= 30) {
 		return 'Previous 30 days';
 	} else if (nowYear === dateYear) {
-		return MONTH_NAMES[dateMonth];
+		return date.toLocaleString('default', { month: 'long' });
 	} else {
 		return date.getFullYear().toString();
 	}
@@ -1399,8 +1113,8 @@ export const getTimeRange = (timestamp) => {
  * @param content {string} - The content string with potential frontmatter.
  * @returns {Object} - The extracted frontmatter as a dictionary.
  */
-export const extractFrontmatter = (content) => {
-	const frontmatter = {};
+export const extractFrontmatter = (content: any) => {
+	const frontmatter: Record<string, any> = {};
 	let frontmatterStarted = false;
 	let frontmatterEnded = false;
 	const frontmatterPattern = /^\s*([a-z_]+):\s*(.*)\s*$/i;
@@ -1438,11 +1152,15 @@ export const extractFrontmatter = (content) => {
 };
 
 // Function to determine the best matching language
-export const bestMatchingLanguage = (supportedLanguages, preferredLanguages, defaultLocale) => {
-	const languages = supportedLanguages.map((lang) => lang.code);
+export const bestMatchingLanguage = (
+	supportedLanguages: any,
+	preferredLanguages: any,
+	defaultLocale: any
+) => {
+	const languages = supportedLanguages.map((lang: any) => lang.code);
 
 	const match = preferredLanguages
-		.map((prefLang) => languages.find((lang) => lang.startsWith(prefLang)))
+		.map((prefLang: any) => languages.find((lang: any) => lang.startsWith(prefLang)))
 		.find(Boolean);
 
 	return match || defaultLocale;
@@ -1450,20 +1168,32 @@ export const bestMatchingLanguage = (supportedLanguages, preferredLanguages, def
 
 // Get the date in the format YYYY-MM-DD
 export const getFormattedDate = () => {
+	// Use Eastern Time (America/New_York) which handles EST/EDT automatically
 	const date = new Date();
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${year}-${month}-${day}`;
+	const easternDate = new Intl.DateTimeFormat('en-CA', {
+		timeZone: 'America/New_York',
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit'
+	}).format(date);
+	return easternDate;
 };
 
-// Get the time in the format HH:MM:SS
+// Get the time in the format HH:MM:SS AM/PM EST/EDT
 export const getFormattedTime = () => {
 	const date = new Date();
-	return date.toTimeString().split(' ')[0];
+	const easternTime = new Intl.DateTimeFormat('en-US', {
+		timeZone: 'America/New_York',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hour12: true,
+		timeZoneName: 'short'
+	}).format(date);
+	return easternTime;
 };
 
-// Get the current date and time in the format YYYY-MM-DD HH:MM:SS
+// Get the current date and time in Eastern Time format
 export const getCurrentDateTime = () => {
 	return `${getFormattedDate()} ${getFormattedTime()}`;
 };
@@ -1473,88 +1203,55 @@ export const getUserTimezone = () => {
 	return Intl.DateTimeFormat().resolvedOptions().timeZone;
 };
 
-// Get the weekday
-export const getWeekday = () => {
+// Get the weekday in specified timezone (defaults to Eastern Time - Toronto)
+export const getWeekday = (timeZone: string = 'America/Toronto') => {
 	const date = new Date();
-	const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-	return weekdays[date.getDay()];
+	const weekday = new Intl.DateTimeFormat('en-US', {
+		timeZone: timeZone,
+		weekday: 'long'
+	}).format(date);
+	return weekday;
 };
 
-/** A message a sub-agent, timer or another chat started a reply with. */
-export const isInternalMessage = (message: any): boolean =>
-	message?.meta?.internal === true && ['subagent', 'timer', 'message'].includes(message.meta.type);
+// Get current date and time formatted for a specific timezone
+export const getCurrentDateTimeForTimezone = (timeZone: string = 'America/Toronto') => {
+	const date = new Date();
+	const formattedDate = date.toLocaleDateString('en-CA', { timeZone }); // YYYY-MM-DD format
+	const formattedTime = date.toLocaleTimeString('en-US', {
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric',
+		hour12: true,
+		timeZone: timeZone,
+		timeZoneName: 'short'
+	});
+	const weekday = date.toLocaleDateString('en-US', {
+		weekday: 'long',
+		timeZone: timeZone
+	});
 
-export const createMessagesList = (history, messageId) => {
-	const list = [];
-	let currentId = messageId;
-	const visitedMessageIds = new Set();
-
-	while (currentId !== null && currentId !== undefined) {
-		const message = history.messages[currentId];
-		if (message === undefined) {
-			break;
-		}
-		if (visitedMessageIds.has(currentId)) {
-			console.warn('Circular dependency detected in message history', currentId);
-			break;
-		}
-		visitedMessageIds.add(currentId);
-		list.push(message);
-		currentId = message.parentId;
-	}
-
-	return list.reverse();
+	return {
+		date: formattedDate,
+		time: formattedTime,
+		weekday: weekday,
+		datetime: `${formattedDate} ${formattedTime}`
+	};
 };
 
-export const getDeepestChildId = (history, messageId) => {
-	let deepestId = messageId;
-	const visitedMessageIds = new Set([deepestId]);
-	let childrenIds =
-		deepestId === null
-			? Object.keys(history.messages).filter((id) => history.messages[id].parentId === null)
-			: (history.messages[deepestId]?.childrenIds ?? []);
-
-	while (childrenIds.length !== 0) {
-		const childId = childrenIds.at(-1);
-		if (visitedMessageIds.has(childId)) {
-			console.warn('Circular dependency detected in message history', childId);
-			break;
-		}
-
-		visitedMessageIds.add(childId);
-		deepestId = childId;
-		childrenIds = history.messages[deepestId]?.childrenIds ?? [];
+export const createMessagesList = (history: any, messageId: any): any[] => {
+	if (messageId === null) {
+		return [];
 	}
 
-	return deepestId;
+	const message = history.messages[messageId];
+	if (message?.parentId) {
+		return [...createMessagesList(history, message.parentId), message];
+	} else {
+		return [message];
+	}
 };
 
-const toTokenCount = (value: unknown) => {
-	const parsed = Number(value || 0);
-	return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
-};
-
-export const getUsageTokenCount = (usage?: Record<string, unknown> | null) => {
-	if (!usage) {
-		return 0;
-	}
-
-	let promptTokens = toTokenCount(usage.prompt_tokens || usage.prompt_eval_count || 0);
-	if (!promptTokens && (usage.prompt_n != null || usage.cache_n != null)) {
-		promptTokens = toTokenCount(usage.prompt_n || 0) + toTokenCount(usage.cache_n || 0);
-	}
-	if (!promptTokens) {
-		promptTokens = toTokenCount(usage.input_tokens || 0);
-	}
-
-	const completionTokens = toTokenCount(
-		usage.completion_tokens || usage.output_tokens || usage.eval_count || usage.predicted_n || 0
-	);
-
-	return promptTokens + completionTokens;
-};
-
-export const formatFileSize = (size) => {
+export const formatFileSize = (size: any) => {
 	if (size == null) return 'Unknown size';
 	if (typeof size !== 'number' || size < 0) return 'Invalid size';
 	if (size === 0) return '0 B';
@@ -1568,1046 +1265,6 @@ export const formatFileSize = (size) => {
 	return `${size.toFixed(1)} ${units[unitIndex]}`;
 };
 
-export const getLineCount = (text) => {
-	console.log(typeof text);
+export const getLineCount = (text: any) => {
 	return text ? text.split('\n').length : 0;
 };
-
-// Helper function to recursively resolve OpenAPI schema into JSON schema format
-export function resolveSchema(
-	schemaRef,
-	components,
-	resolvedSchemas = new Set()
-): Record<string, any> {
-	if (!schemaRef) return {};
-
-	if (schemaRef['$ref']) {
-		const refPath = schemaRef['$ref'];
-		const schemaName = refPath.split('/').pop();
-
-		if (resolvedSchemas.has(schemaName)) {
-			// Avoid infinite recursion on circular references
-			return {};
-		}
-		resolvedSchemas.add(schemaName);
-		const referencedSchema = components.schemas[schemaName];
-		return resolveSchema(referencedSchema, components, resolvedSchemas);
-	}
-
-	if (schemaRef.type) {
-		const schemaObj = { type: schemaRef.type };
-
-		if (schemaRef.description) {
-			schemaObj.description = schemaRef.description;
-		}
-
-		switch (schemaRef.type) {
-			case 'object':
-				schemaObj.properties = {};
-				schemaObj.required = schemaRef.required || [];
-				for (const [propName, propSchema] of Object.entries(schemaRef.properties || {})) {
-					schemaObj.properties[propName] = resolveSchema(propSchema, components);
-				}
-				break;
-
-			case 'array':
-				schemaObj.items = resolveSchema(schemaRef.items, components);
-				break;
-
-			default:
-				// for primitive types (string, integer, etc.), just use as is
-				break;
-		}
-
-		// Resolve composition keywords (oneOf, anyOf, allOf) which may contain $ref
-		for (const keyword of ['oneOf', 'anyOf', 'allOf']) {
-			if (Array.isArray(schemaRef[keyword])) {
-				schemaObj[keyword] = schemaRef[keyword].map((inner) =>
-					resolveSchema(inner, components, resolvedSchemas)
-				);
-			}
-		}
-
-		return schemaObj;
-	}
-
-	// Handle schemas that only have composition keywords without an explicit type
-	const compositionObj: Record<string, any> = {};
-	let hasComposition = false;
-	for (const keyword of ['oneOf', 'anyOf', 'allOf']) {
-		if (Array.isArray(schemaRef[keyword])) {
-			compositionObj[keyword] = schemaRef[keyword].map((inner) =>
-				resolveSchema(inner, components, resolvedSchemas)
-			);
-			hasComposition = true;
-		}
-	}
-	if (hasComposition) {
-		if (schemaRef.description) compositionObj.description = schemaRef.description;
-		return compositionObj;
-	}
-
-	// fallback for schemas without explicit type
-	return {};
-}
-
-// Valid HTTP methods per OpenAPI 3.x – used to skip extension keys (x-*)
-// and non-operation path-item fields (summary, description, servers, parameters).
-const OPENAPI_HTTP_METHODS = new Set([
-	'get',
-	'put',
-	'post',
-	'delete',
-	'options',
-	'head',
-	'patch',
-	'trace'
-]);
-
-// Main conversion function
-export const convertOpenApiToToolPayload = (openApiSpec) => {
-	const toolPayload = [];
-
-	// Guard against invalid or non-OpenAPI specs (e.g., MCP-style configs)
-	if (!openApiSpec || !openApiSpec.paths) {
-		return toolPayload;
-	}
-
-	for (const [path, methods] of Object.entries(openApiSpec.paths)) {
-		if (!methods || typeof methods !== 'object') continue;
-
-		// Path-level parameters apply to all operations under this path
-		// unless overridden at the operation level (matched by name + in).
-		const pathLevelParams: any[] = Array.isArray((methods as any).parameters)
-			? (methods as any).parameters
-			: [];
-
-		for (const [method, operation] of Object.entries(methods)) {
-			if (!OPENAPI_HTTP_METHODS.has(method)) continue;
-			if (!operation || typeof operation !== 'object') continue;
-			if ((operation as any)?.operationId) {
-				const tool = {
-					name: (operation as any).operationId,
-					description:
-						(operation as any).description ||
-						(operation as any).summary ||
-						'No description available.',
-					parameters: {
-						type: 'object',
-						properties: {},
-						required: []
-					}
-				};
-
-				// Merge path-level and operation-level parameters.
-				// Operation-level params override path-level params with the
-				// same (name, in) pair per the OpenAPI spec.
-				const opParams: any[] = Array.isArray((operation as any).parameters)
-					? (operation as any).parameters
-					: [];
-				const mergedParams = new Map();
-				for (const param of pathLevelParams) {
-					if (param?.name) mergedParams.set(`${param.name}:${param.in ?? ''}`, param);
-				}
-				for (const param of opParams) {
-					if (param?.name) mergedParams.set(`${param.name}:${param.in ?? ''}`, param);
-				}
-
-				// Extract path and query parameters
-				for (const param of mergedParams.values()) {
-					const paramName = param?.name;
-					if (!paramName) continue;
-					const paramSchema = param?.schema ?? {};
-					let description = paramSchema.description || param.description || '';
-					if (paramSchema.enum && Array.isArray(paramSchema.enum)) {
-						description += `. Possible values: ${paramSchema.enum.join(', ')}`;
-					}
-					tool.parameters.properties[paramName] = {
-						type: paramSchema.type,
-						description: description
-					};
-
-					if (param.required) {
-						tool.parameters.required.push(paramName);
-					}
-				}
-
-				// Extract and recursively resolve requestBody if available
-				if ((operation as any).requestBody) {
-					const content = (operation as any).requestBody.content;
-					if (content && content['application/json']) {
-						const requestSchema = content['application/json'].schema;
-						const resolvedRequestSchema = resolveSchema(requestSchema, openApiSpec.components);
-
-						if (resolvedRequestSchema.properties) {
-							tool.parameters.properties = {
-								...tool.parameters.properties,
-								...resolvedRequestSchema.properties
-							};
-
-							if (resolvedRequestSchema.required) {
-								tool.parameters.required = [
-									...new Set([...tool.parameters.required, ...resolvedRequestSchema.required])
-								];
-							}
-						} else if (resolvedRequestSchema.type === 'array') {
-							tool.parameters = resolvedRequestSchema; // special case when root schema is an array
-						}
-					}
-				}
-
-				toolPayload.push(tool);
-			}
-		}
-	}
-
-	return toolPayload;
-};
-
-export const slugify = (str: string): string => {
-	return (
-		str
-			// 1. Normalize: separate accented letters into base + combining marks
-			.normalize('NFD')
-			// 2. Remove all combining marks (the accents)
-			.replace(/[\u0300-\u036f]/g, '')
-			// 3. Replace any sequence of whitespace with a single hyphen
-			.replace(/\s+/g, '-')
-			// 4. Remove all characters except alphanumeric characters, hyphens, and underscores
-			.replace(/[^a-zA-Z0-9-_]/g, '')
-			// 5. Convert to lowercase
-			.toLowerCase()
-	);
-};
-
-/**
- * Convert a display name into a safe, underscore-delimited identifier.
- * Strips emojis, accents, and any non-alphanumeric characters so the
- * result is always accepted by backend validation.
- *
- * e.g. "My Tool 😄" → "my_tool"
- */
-export const nameToId = (name: string): string => {
-	return name
-		.normalize('NFD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/[^\w]+/g, '_')
-		.replace(/^_+|_+$/g, '')
-		.toLowerCase();
-};
-
-export const extractInputVariables = (text: string): Record<string, any> => {
-	const regex = /{{\s*([^|}\s]+)\s*\|\s*([^}]+)\s*}}/g;
-	const regularRegex = /{{\s*([^|}\s]+)\s*}}/g;
-	const variables: Record<string, any> = {};
-	let match;
-	// Use exec() loop instead of matchAll() for better compatibility
-	while ((match = regex.exec(text)) !== null) {
-		const varName = match[1].trim();
-		const definition = match[2].trim();
-		variables[varName] = parseVariableDefinition(definition);
-	}
-	// Then, extract regular variables (without pipe) - only if not already processed
-	while ((match = regularRegex.exec(text)) !== null) {
-		const varName = match[1].trim();
-		// Only add if not already processed as custom variable
-		if (!variables.hasOwnProperty(varName)) {
-			variables[varName] = { type: 'text' }; // Default type for regular variables
-		}
-	}
-	return variables;
-};
-
-export const splitProperties = (str: string, delimiter: string): string[] => {
-	const result: string[] = [];
-	let current = '';
-	let depth = 0;
-	let inString = false;
-	let escapeNext = false;
-
-	for (let i = 0; i < str.length; i++) {
-		const char = str[i];
-
-		if (escapeNext) {
-			current += char;
-			escapeNext = false;
-			continue;
-		}
-
-		if (char === '\\') {
-			current += char;
-			escapeNext = true;
-			continue;
-		}
-
-		if (char === '"' && !escapeNext) {
-			inString = !inString;
-			current += char;
-			continue;
-		}
-
-		if (!inString) {
-			if (char === '{' || char === '[') {
-				depth++;
-			} else if (char === '}' || char === ']') {
-				depth--;
-			}
-
-			if (char === delimiter && depth === 0) {
-				result.push(current.trim());
-				current = '';
-				continue;
-			}
-		}
-
-		current += char;
-	}
-
-	if (current.trim()) {
-		result.push(current.trim());
-	}
-
-	return result;
-};
-
-export const parseVariableDefinition = (definition: string): Record<string, any> => {
-	// Use splitProperties for the main colon delimiter to handle quoted strings
-	const parts = splitProperties(definition, ':');
-	const [firstPart, ...propertyParts] = parts;
-
-	// Parse type (explicit or implied)
-	const type = firstPart.startsWith('type=') ? firstPart.slice(5) : firstPart;
-
-	// Parse properties; support both key=value and bare flags (e.g., ":required")
-	const properties = propertyParts.reduce(
-		(props, part) => {
-			const trimmed = part.trim();
-			if (!trimmed) return props;
-
-			// Use splitProperties for the equals sign as well, in case there are nested quotes
-			const equalsParts = splitProperties(trimmed, '=');
-
-			if (equalsParts.length === 1) {
-				// It's a flag with no value, e.g. "required" -> true
-				const flagName = equalsParts[0].trim();
-				if (flagName.length > 0) {
-					return { ...props, [flagName]: true };
-				}
-				return props;
-			}
-
-			const [propertyName, ...valueParts] = equalsParts;
-			const propertyValueRaw = valueParts.join('='); // Handle values with extra '='
-
-			if (!propertyName || propertyValueRaw == null) return props;
-
-			return {
-				...props,
-				[propertyName.trim()]: parseJsonValue(propertyValueRaw.trim())
-			};
-		},
-		{} as Record<string, any>
-	);
-
-	return { type, ...properties };
-};
-export const parseJsonValue = (value: string): any => {
-	// Remove surrounding quotes if present (for string values)
-	if (value.startsWith('"') && value.endsWith('"')) {
-		return value.slice(1, -1);
-	}
-
-	// Check if it starts with square or curly brackets (JSON)
-	if (/^[\[{]/.test(value)) {
-		try {
-			return JSON.parse(value);
-		} catch {
-			return value; // Return as string if JSON parsing fails
-		}
-	}
-
-	return value;
-};
-
-type ReadableStreamWithAsyncIterator<T> = ReadableStream<T> & {
-	[Symbol.asyncIterator]?: () => AsyncIterableIterator<T>;
-};
-
-function ensureReadableStreamAsyncIterator() {
-	if (typeof ReadableStream === 'undefined') {
-		return;
-	}
-
-	const prototype = ReadableStream.prototype as ReadableStreamWithAsyncIterator<unknown>;
-	if (prototype[Symbol.asyncIterator]) {
-		return;
-	}
-
-	Object.defineProperty(prototype, Symbol.asyncIterator, {
-		value: async function* (this: ReadableStream<unknown>) {
-			const reader = this.getReader();
-			try {
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) {
-						return;
-					}
-					yield value;
-				}
-			} finally {
-				reader.releaseLock();
-			}
-		},
-		configurable: true,
-		writable: true
-	});
-}
-
-async function ensurePDFjsLoaded() {
-	ensureReadableStreamAsyncIterator();
-	if (!window.pdfjsLib) {
-		const pdfjs = await import('pdfjs-dist');
-		pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-		if (!window.pdfjsLib) {
-			throw new Error('pdfjsLib is required for PDF extraction');
-		}
-	}
-	return window.pdfjsLib;
-}
-
-export const extractContentFromFile = async (file: File) => {
-	// Known text file extensions for extra fallback
-	const textExtensions = [
-		'.txt',
-		'.md',
-		'.csv',
-		'.json',
-		'.js',
-		'.ts',
-		'.css',
-		'.html',
-		'.xml',
-		'.yaml',
-		'.yml',
-		'.rtf'
-	];
-
-	function getExtension(filename: string) {
-		const dot = filename.lastIndexOf('.');
-		return dot === -1 ? '' : filename.substr(dot).toLowerCase();
-	}
-
-	// Uses pdfjs to extract text from PDF
-	async function extractPdfText(file: File) {
-		const pdfjsLib = await ensurePDFjsLoaded();
-		const arrayBuffer = await file.arrayBuffer();
-		const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-		let allText = '';
-		for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-			const page = await pdf.getPage(pageNum);
-			const content = await page.getTextContent();
-			const strings = content.items.map((item: any) => item.str);
-			allText += strings.join(' ') + '\n';
-		}
-		return allText;
-	}
-
-	// Reads file as text using FileReader
-	function readAsText(file: File) {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = () => resolve(reader.result);
-			reader.onerror = reject;
-			reader.readAsText(file);
-		});
-	}
-
-	async function extractOdsText(file: File) {
-		const [arrayBuffer, XLSX] = await Promise.all([file.arrayBuffer(), import('xlsx')]);
-		const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-
-		return workbook.SheetNames.map((name) =>
-			XLSX.utils.sheet_to_csv(workbook.Sheets[name], { FS: '\t' }).trim()
-		)
-			.filter(Boolean)
-			.join('\n\n');
-	}
-
-	async function extractOdfText(file: File) {
-		const [arrayBuffer, { default: JSZip }] = await Promise.all([
-			file.arrayBuffer(),
-			import('jszip')
-		]);
-
-		const content = await JSZip.loadAsync(arrayBuffer).then((zip) =>
-			zip.file('content.xml')?.async('string')
-		);
-		if (!content) {
-			throw new Error('content.xml not found');
-		}
-
-		const doc = new DOMParser().parseFromString(content, 'application/xml');
-		if (doc.getElementsByTagName('parsererror').length > 0) {
-			throw new Error('content.xml is not well-formed');
-		}
-
-		const TEXT_NS = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
-		const TABLE_NS = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0';
-		const textOf = (node: Node): string => {
-			if (node.nodeType === Node.TEXT_NODE) {
-				return node.textContent ?? '';
-			}
-			if (node.nodeType !== Node.ELEMENT_NODE) {
-				return '';
-			}
-
-			const element = node as Element;
-			if (element.namespaceURI === TEXT_NS) {
-				if (element.localName === 's') {
-					const count = Number(
-						element.getAttributeNS(TEXT_NS, 'c') ?? element.getAttribute('text:c')
-					);
-					return ' '.repeat(Number.isFinite(count) && count > 0 ? count : 1);
-				}
-				if (element.localName === 'tab') {
-					return '\t';
-				}
-				if (element.localName === 'line-break') {
-					return '\n';
-				}
-			}
-
-			return Array.from(element.childNodes).map(textOf).join('');
-		};
-
-		const blocks: string[] = [];
-		const walk = (node: Element) => {
-			if (node.namespaceURI === TABLE_NS && node.localName === 'table-row') {
-				const row = Array.from(node.getElementsByTagNameNS(TABLE_NS, 'table-cell'))
-					.map((cell) => textOf(cell).trim())
-					.join('\t')
-					.trimEnd();
-
-				if (row.length > 0) {
-					blocks.push(row);
-				}
-				return;
-			}
-
-			if (node.namespaceURI === TEXT_NS && (node.localName === 'p' || node.localName === 'h')) {
-				const text = textOf(node).trim();
-				if (text.length > 0) {
-					blocks.push(text);
-				}
-				return;
-			}
-
-			for (const child of Array.from(node.children)) {
-				walk(child);
-			}
-		};
-
-		walk(doc.documentElement);
-		return blocks.join('\n');
-	}
-
-	async function extractDocxText(file: File) {
-		const [arrayBuffer, { default: mammoth }] = await Promise.all([
-			file.arrayBuffer(),
-			import('mammoth')
-		]);
-		const result = await mammoth.extractRawText({ arrayBuffer });
-		return result.value; // plain text
-	}
-
-	const type = file.type || '';
-	const ext = getExtension(file.name);
-
-	// PDF check
-	if (type === 'application/pdf' || ext === '.pdf') {
-		return await extractPdfText(file);
-	}
-
-	// DOCX check
-	if (
-		type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-		ext === '.docx'
-	) {
-		return await extractDocxText(file);
-	}
-
-	// OpenDocument spreadsheet check
-	if (type === 'application/vnd.oasis.opendocument.spreadsheet' || ext === '.ods') {
-		return await extractOdsText(file);
-	}
-
-	// OpenDocument text/presentation check
-	if (
-		type === 'application/vnd.oasis.opendocument.text' ||
-		type === 'application/vnd.oasis.opendocument.presentation' ||
-		['.odt', '.odp'].includes(ext)
-	) {
-		return await extractOdfText(file);
-	}
-
-	// Text check (plain or common text-based)
-	if (type.startsWith('text/') || textExtensions.includes(ext)) {
-		return await readAsText(file);
-	}
-
-	// Fallback: try to read as text, if decodable
-	try {
-		return await readAsText(file);
-	} catch (err) {
-		throw new Error('Unsupported or non-text file type: ' + (file.name || type));
-	}
-};
-
-export const getAge = (birthDate) => {
-	const today = new Date();
-	const bDate = new Date(birthDate);
-	let age = today.getFullYear() - bDate.getFullYear();
-	const m = today.getMonth() - bDate.getMonth();
-
-	if (m < 0 || (m === 0 && today.getDate() < bDate.getDate())) {
-		age--;
-	}
-	return age.toString();
-};
-
-export const normalizeImageFile = async (file: File): Promise<File> => {
-	if (file.type && file.type !== 'application/octet-stream') return file;
-
-	// Some drag sources (e.g. macOS Photos) omit both the MIME type and extension.
-	try {
-		const header = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()));
-		let type = '';
-		if (header.startsWith('\xff\xd8\xff')) type = 'image/jpeg';
-		else if (header.startsWith('\x89PNG\r\n\x1a\n')) type = 'image/png';
-		else if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) type = 'image/gif';
-		else if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') type = 'image/webp';
-		else if (header.slice(4, 8) === 'ftyp') {
-			const brand = header.slice(8, 12);
-			if (['avif', 'avis'].includes(brand)) type = 'image/avif';
-			else if (['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'].includes(brand))
-				type = 'image/heic';
-		}
-		return type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file;
-	} catch {
-		return file;
-	}
-};
-
-const HEIC_EXTENSION_PATTERN = /\.(heic|heif)$/i;
-
-// Browsers label HEIC photos inconsistently (Firefox uses image/heif, some leave it empty).
-export const isHeicImage = (file: File) =>
-	['image/heic', 'image/heif'].includes(file.type) || HEIC_EXTENSION_PATTERN.test(file.name);
-
-export const convertHeicToJpeg = async (file: File) => {
-	const { default: heic2any } = await import('heic2any');
-	try {
-		const jpegBlob = (await heic2any({ blob: file, toType: 'image/jpeg' })) as Blob;
-		const jpegName = `${file.name.replace(HEIC_EXTENSION_PATTERN, '')}.jpg`;
-		return new File([jpegBlob], jpegName, { type: 'image/jpeg' });
-	} catch (err: any) {
-		if (err?.message?.includes('already browser readable')) {
-			return file;
-		}
-		throw err;
-	}
-};
-
-export const decodeString = (str: string) => {
-	try {
-		return decodeURIComponent(str);
-	} catch (e) {
-		return str;
-	}
-};
-
-export const initMermaid = async () => {
-	const { default: mermaid } = await import('mermaid');
-	mermaid.initialize({
-		startOnLoad: false, // Should be false when using render API
-		theme: document.documentElement.classList.contains('dark') ? 'dark' : 'default',
-		securityLevel: 'loose',
-		htmlLabels: false,
-		secure: ['htmlLabels']
-	});
-	return mermaid;
-};
-
-const cleanupMermaidTempElements = (id: string) => {
-	if (typeof document === 'undefined') {
-		return;
-	}
-
-	document.getElementById(id)?.remove();
-	document.getElementById(`d${id}`)?.remove();
-	document.getElementById(`i${id}`)?.remove();
-};
-
-const isLocalResourceUrl = (url: string): boolean => {
-	try {
-		const resolved = new URL(url, document.baseURI);
-		return resolved.protocol === 'data:' || resolved.origin === location.origin;
-	} catch {
-		return false;
-	}
-};
-
-// Escapes and image-set() read as a plain url() to a browser, so match the parsed CSS, not the text.
-const CSS_URL_SYNTAX = /url\(|image-set\(|@import|\\/i;
-
-const cssRules = (css: string): string[] => {
-	const parsed = new DOMParser().parseFromString(`<style>${css}</style>`, 'text/html');
-	return [...(parsed.querySelector('style')?.sheet?.cssRules ?? [])].map((rule) => rule.cssText);
-};
-
-const referencesExternalCss = (css: string): boolean => {
-	if (!CSS_URL_SYNTAX.test(css)) {
-		return false;
-	}
-
-	// A value arrives as a stylesheet, a declaration list or a bare presentation value.
-	return [css, `a{${css}}`, `a{background-image:${css}}`].some((stylesheet) => {
-		const urls = cssRules(stylesheet)
-			.join('')
-			.matchAll(/url\(["']?([^"')]*)/g);
-		return [...urls].some(([, url]) => !isLocalResourceUrl(url));
-	});
-};
-
-const dropExternalResourceRefs = (node: Node, data: UponSanitizeAttributeHookEvent) => {
-	const tagName = node.nodeName.toLowerCase();
-	const isImageRef =
-		(tagName === 'image' || tagName === 'feimage') &&
-		(data.attrName === 'href' || data.attrName === 'xlink:href');
-
-	if (isImageRef && !isLocalResourceUrl(data.attrValue)) {
-		data.keepAttr = false;
-	}
-	if (!isImageRef && referencesExternalCss(data.attrValue)) {
-		data.keepAttr = false;
-	}
-};
-
-// use hrefs point at defs inside the same document (#id) or fetch another file, keep only the former.
-const dropExternalUseRefs = (node: Node, data: UponSanitizeAttributeHookEvent) => {
-	if (node.nodeName.toLowerCase() !== 'use') {
-		return;
-	}
-	if (data.attrName !== 'href' && data.attrName !== 'xlink:href') {
-		return;
-	}
-	if (!data.attrValue.trim().startsWith('#')) {
-		data.keepAttr = false;
-	}
-};
-
-const dropExternalStyleRules = (node: Node) => {
-	if (node.nodeName.toLowerCase() !== 'style') {
-		return;
-	}
-
-	const css = node.textContent ?? '';
-	if (!referencesExternalCss(css)) {
-		return;
-	}
-
-	node.textContent = cssRules(css)
-		.filter((rule) => !referencesExternalCss(rule))
-		.join('');
-};
-
-// Mermaid runs with securityLevel:'loose', which emits unsanitized SVG (raw javascript: hrefs,
-// HTML labels); strip active content before it reaches any innerHTML/{@html} sink.
-export const sanitizeSvg = (svg: string): string => {
-	DOMPurify.addHook('uponSanitizeAttribute', dropExternalResourceRefs);
-	DOMPurify.addHook('uponSanitizeElement', dropExternalStyleRules);
-	DOMPurify.addHook('uponSanitizeAttribute', dropExternalUseRefs);
-	try {
-		return DOMPurify.sanitize(svg, {
-			USE_PROFILES: { svg: true, svgFilters: true },
-			WHOLE_DOCUMENT: false,
-			ADD_TAGS: ['style', 'foreignObject', 'use'],
-			ADD_ATTR: [
-				'class',
-				'style',
-				'id',
-				'data-*',
-				'viewBox',
-				'preserveAspectRatio',
-				'markerWidth',
-				'markerHeight',
-				'markerUnits',
-				'refX',
-				'refY',
-				'orient',
-				'href',
-				'xlink:href',
-				'dominant-baseline',
-				'text-anchor',
-				'clipPathUnits',
-				'filterUnits',
-				'patternUnits',
-				'patternContentUnits',
-				'maskUnits',
-				'role',
-				'aria-label',
-				'aria-labelledby',
-				'aria-hidden',
-				'tabindex'
-			],
-			SANITIZE_DOM: true
-		});
-	} finally {
-		DOMPurify.removeHook('uponSanitizeAttribute', dropExternalResourceRefs);
-		DOMPurify.removeHook('uponSanitizeElement', dropExternalStyleRules);
-		DOMPurify.removeHook('uponSanitizeAttribute', dropExternalUseRefs);
-	}
-};
-
-const configStrings = (value: any): string[] => {
-	if (typeof value === 'string') {
-		return [value];
-	}
-	return value && typeof value === 'object' ? Object.values(value).flatMap(configStrings) : [];
-};
-
-export const renderMermaidDiagram = async (
-	mermaid: typeof import('mermaid').default,
-	code: string,
-	renderId?: string
-) => {
-	const id = renderId ?? `mermaid-${uuidv4()}`;
-	try {
-		// Mermaid renders into a live document, so its own fetches have to be ruled out beforehand.
-		const { config } = (await mermaid.parse(code, { suppressErrors: false })) as any;
-		const diagram: any = await mermaid.mermaidAPI.getDiagramFromText(code);
-		const imageUrls = [
-			...[...(diagram.db.getVertices?.() ?? []).values()].map((vertex: any) => vertex.img),
-			...[...(diagram.db.getActors?.() ?? []).values()].map((actor: any) => actor.properties?.icon)
-		];
-		const classStyles = [...(diagram.db.getClasses?.() ?? []).values()].flatMap((classDef: any) => [
-			...(classDef.styles ?? []),
-			...(classDef.textStyles ?? [])
-		]);
-
-		if (
-			imageUrls.some((url) => url && !isLocalResourceUrl(url)) ||
-			classStyles.some(referencesExternalCss) ||
-			configStrings(config).some(referencesExternalCss)
-		) {
-			throw new Error('External resource loading is disabled for rendered diagrams');
-		}
-
-		const { svg } = await mermaid.render(id, code);
-		return sanitizeSvg(svg);
-	} finally {
-		// Mermaid can leave temporary d*/i* wrappers on error paths.
-		cleanupMermaidTempElements(id);
-	}
-};
-
-export const renderVegaVisualization = async (spec: string, lang: string = '', i18n?: any) => {
-	const vega = await import('vega');
-	const parsedSpec = JSON.parse(spec);
-	const hasVegaLiteKeys =
-		'mark' in parsedSpec ||
-		'encoding' in parsedSpec ||
-		'layer' in parsedSpec ||
-		'hconcat' in parsedSpec ||
-		'vconcat' in parsedSpec ||
-		'repeat' in parsedSpec ||
-		'facet' in parsedSpec;
-	const isVegaLite =
-		lang === 'vega-lite' ||
-		(parsedSpec.$schema && parsedSpec.$schema.includes('vega-lite')) ||
-		hasVegaLiteKeys;
-	let vegaSpec = parsedSpec;
-	if (isVegaLite) {
-		const vegaLite = await import('vega-lite');
-		vegaSpec = vegaLite.compile(parsedSpec).spec;
-	}
-	// Specs come from untrusted chat content: block external loads via data.url (loader.load)
-	// and image mark hrefs emitted into the SVG (loader.sanitize).
-	const loader = vega.loader();
-	loader.load = async () => {
-		throw new Error('External resource loading is disabled for rendered visualizations');
-	};
-	const sanitize = loader.sanitize.bind(loader);
-	loader.sanitize = async (uri: string, options: any) => {
-		// Resolve with the browser's URL parser so encoding tricks match what it would fetch
-		const resolved = new URL(uri, document.baseURI);
-		if (resolved.protocol !== 'data:' && resolved.origin !== location.origin) {
-			throw new Error('External resource loading is disabled for rendered visualizations');
-		}
-		return sanitize(uri, options);
-	};
-	const view = new vega.View(vega.parse(vegaSpec), { loader, renderer: 'none' });
-	const svg = await view.toSVG();
-	return svg;
-};
-
-export const getCodeBlockContents = (content: string): object => {
-	// Strip thinking/reasoning and other detail blocks before extracting code
-	// to prevent code inside <details type="reasoning"> from being treated as artifacts
-	content = removeAllDetails(content);
-
-	const codeBlockContents = content.match(/```[\s\S]*?```/g);
-
-	let codeBlocks = [];
-
-	// Each HTML block starts an artifact; subsequent CSS and JS join the most recent group.
-	let htmlGroups: Array<{ html: string; css: string; js: string }> = [];
-
-	const initDefaultGroup = () => {
-		if (htmlGroups.length === 0) {
-			htmlGroups.push({ html: '', css: '', js: '' });
-		}
-	};
-
-	if (codeBlockContents) {
-		codeBlockContents.forEach((block) => {
-			const lang = block.split('\n')[0].replace('```', '').trim().toLowerCase();
-			const code = block.replace(/```[\s\S]*?\n/, '').replace(/```$/, '');
-			codeBlocks.push({ lang, code });
-		});
-
-		codeBlocks.forEach((block) => {
-			const { lang, code } = block;
-
-			if (lang === 'html') {
-				// Each HTML block starts a new group
-				htmlGroups.push({ html: code + '\n', css: '', js: '' });
-			} else if (lang === 'css') {
-				initDefaultGroup();
-				htmlGroups[htmlGroups.length - 1].css += code + '\n';
-			} else if (lang === 'javascript' || lang === 'js') {
-				initDefaultGroup();
-				htmlGroups[htmlGroups.length - 1].js += code + '\n';
-			}
-		});
-	} else {
-		// Remove details tags from the content to check if there are any code blocks
-		// hidden in the details tags (e.g. reasoning, etc.)
-		content = removeAllDetails(content);
-
-		const inlineHtml = content.match(/<html>[\s\S]*?<\/html>/gi);
-		const inlineCss = content.match(/<style>[\s\S]*?<\/style>/gi);
-		const inlineJs = content.match(/<script>[\s\S]*?<\/script>/gi);
-
-		if (inlineHtml) {
-			inlineHtml.forEach((block) => {
-				const content = block.replace(/<\/?html>/gi, ''); // Remove <html> tags
-				htmlGroups.push({ html: content + '\n', css: '', js: '' });
-			});
-		}
-		if (inlineCss) {
-			inlineCss.forEach((block) => {
-				const content = block.replace(/<\/?style>/gi, ''); // Remove <style> tags
-				initDefaultGroup();
-				htmlGroups[htmlGroups.length - 1].css += content + '\n';
-			});
-		}
-		if (inlineJs) {
-			inlineJs.forEach((block) => {
-				const content = block.replace(/<\/?script>/gi, ''); // Remove <script> tags
-				initDefaultGroup();
-				htmlGroups[htmlGroups.length - 1].js += content + '\n';
-			});
-		}
-	}
-
-	// Backward-compatible flat fields (merged from all groups)
-	const htmlContent = htmlGroups.map((g) => g.html).join('');
-	const cssContent = htmlGroups.map((g) => g.css).join('');
-	const jsContent = htmlGroups.map((g) => g.js).join('');
-
-	return {
-		codeBlocks: codeBlocks,
-		html: htmlContent.trim(),
-		css: cssContent.trim(),
-		js: jsContent.trim(),
-		htmlGroups: htmlGroups
-			.filter((g) => g.html.trim() || g.css.trim() || g.js.trim())
-			.map((g) => ({
-				html: g.html.trim(),
-				css: g.css.trim(),
-				js: g.js.trim()
-			}))
-	};
-};
-export const formatSkillName = (name) => {
-	return name.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-};
-
-/**
- * Open the file browser panel to display a specific file.
- * Used by both the direct tool execution path (client-side) and the
- * backend event path (server-side) so behaviour is consistent.
- *
- * Stores are passed in by the caller to keep this utility pure.
- */
-export const displayFileHandler = (
-	path: string,
-	stores: {
-		showTabs: Pick<Writable<boolean>, 'set'>;
-		showFileNavPath: Writable<FileNavOpenRequest | null>;
-	},
-	options: { page?: unknown } = {}
-) => {
-	if (path) {
-		stores.showTabs.set(true);
-		const page = normalizeDocumentTargetPage(options.page);
-		stores.showFileNavPath.set(page ? { path, page } : path);
-	}
-};
-
-export function groupReplies(items: ResourceComment[], parentId: string) {
-	const children = new Map<string, ResourceComment[]>();
-	for (const comment of [...items].sort(
-		(a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id)
-	)) {
-		const target = comment.reply_to_id ?? parentId;
-		const siblings = children.get(target) ?? [];
-		siblings.push(comment);
-		children.set(target, siblings);
-	}
-	return children;
-}
-
-export function scrollToComment(id: string) {
-	const element = document.getElementById(`comment-${id}`);
-	element?.scrollIntoView({ block: 'center' });
-	element?.animate([{ backgroundColor: '#a5a5c544' }, { backgroundColor: 'transparent' }], {
-		duration: 2200
-	});
-}
-
-export function commentLink(
-	comment: Pick<
-		ResourceComment,
-		'id' | 'resource_type' | 'resource_id' | 'target_type' | 'target_id'
-	>
-) {
-	const query = new URLSearchParams({ comment: comment.id });
-	let path = '/';
-	if (comment.resource_type === 'chat') path = `/c/${encodeURIComponent(comment.resource_id)}`;
-	if (comment.resource_type === 'note') path = `/notes/${encodeURIComponent(comment.resource_id)}`;
-	if (['model', 'skill', 'tool'].includes(comment.resource_type)) {
-		path = `/workspace/${comment.resource_type}s/edit`;
-		query.set('id', comment.resource_id);
-	}
-	if (comment.resource_type === 'prompt')
-		path = `/workspace/prompts/${encodeURIComponent(comment.resource_id)}`;
-	if (comment.resource_type === 'knowledge')
-		path = `/workspace/knowledge/${encodeURIComponent(comment.resource_id)}`;
-	if (comment.target_type === 'chat_message' && comment.target_id)
-		query.set('message', comment.target_id);
-	if (comment.target_type === 'note_page' && comment.target_id)
-		query.set('page', comment.target_id);
-	return `${path}?${query}`;
-}

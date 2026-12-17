@@ -1,56 +1,69 @@
-from __future__ import annotations
-
-import asyncio
 import logging
-
+from typing import Optional
+import validators
 from open_webui.retrieval.web.main import SearchResult, get_filtered_results
-from open_webui.utils.session_pool import get_session
+from open_webui.retrieval.web.utils import get_json_with_timeout
+from open_webui.env import SRC_LOG_LEVELS
 
 log = logging.getLogger(__name__)
-
-# Brave free-tier rate limit: 1 request per second.
-_RATE_LIMIT_RETRY_DELAY = 1.0
+log.setLevel(SRC_LOG_LEVELS["RAG"])
 
 
-async def search_brave(
+def validate_url(url: str) -> bool:
+    """
+    Validates URL of search result and logs out malformed ones.
+
+    Args:
+        url (str): the web link to the search result.
+    """
+    if validators.url(url):
+        return True
+    else:
+        log.error(f'Badly formatted URL: "{url}"')
+        return False
+
+
+def search_brave(
     api_key: str,
     query: str,
     count: int,
-    filter_list: list[str] | None = None,
+    filter_list: Optional[list[str]] = None,
+    request_timeout: Optional[int] = None,
 ) -> list[SearchResult]:
-    """Query the Brave Web Search API and return normalised results.
+    """Search using Brave's Search API and return the results as a list of SearchResult objects.
 
-    Retries once on HTTP 429 (rate-limit) after a short delay.
+    Args:
+        api_key (str): A Brave Search API key
+        query (str): The query to search for
+        count (int): Number of results to return
+        filter_list (Optional[list[str]]): Optional list of domains to filter
+        request_timeout (Optional[int]): Optional timeout override in seconds for this request
     """
-    url = 'https://api.search.brave.com/res/v1/web/search'
+    url = "https://api.search.brave.com/res/v1/web/search"
     headers = {
-        'Accept': 'application/json',
-        'Accept-Encoding': 'gzip',
-        'X-Subscription-Token': api_key,
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip",
+        "X-Subscription-Token": api_key,
     }
-    params = {'q': query, 'count': count}
+    params = {"q": query, "count": count}
 
-    session = await get_session()
-    async with session.get(url, headers=headers, params=params) as response:
-        if response.status == 429:
-            log.info('Brave Search rate-limited (429); retrying after %.1fs', _RATE_LIMIT_RETRY_DELAY)
-            await asyncio.sleep(_RATE_LIMIT_RETRY_DELAY)
-            async with session.get(url, headers=headers, params=params) as retry_resp:
-                retry_resp.raise_for_status()
-                payload = await retry_resp.json()
-        else:
-            response.raise_for_status()
-            payload = await response.json()
-
-    web_results = payload.get('web', {}).get('results', [])
+    json_response = get_json_with_timeout(
+        url,
+        provider_name="Brave search",
+        headers=headers,
+        params=params,
+        timeout_seconds=request_timeout,
+    )
+    results = json_response.get("web", {}).get("results", [])
     if filter_list:
-        web_results = get_filtered_results(web_results, filter_list)
+        results = get_filtered_results(results, filter_list)
 
     return [
         SearchResult(
-            link=item.get('url', ''),
-            title=item.get('title'),
-            snippet=item.get('description'),
+            link=result["url"], title=result.get("title"), snippet=result.get("snippet")
         )
-        for item in web_results[:count]
+        for result in results[:count]
+        # Brave has sent back URLs that do not conform to standards
+        # Remove any that are incorrect.
+        if validate_url(result["url"])
     ]

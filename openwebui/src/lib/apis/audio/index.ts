@@ -15,7 +15,7 @@ export const getAudioConfig = async (token: string) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -27,26 +27,28 @@ export const getAudioConfig = async (token: string) => {
 	return res;
 };
 
-export type RealtimeConfig = {
-	ENABLED: boolean;
-	PROVIDER: 'openai' | 'azure';
-	AUTH_TYPE: 'api_key' | 'microsoft_entra_id';
-	OPENAI_API_BASE_URL: string;
-	OPENAI_API_KEY: string;
-	MODEL: string;
-	VOICE: string;
-	TRANSCRIPTION_MODEL: string;
-	INPUT_PARAMS: Record<string, unknown> | null;
-	REALTIME_CALL_PROMPT_TEMPLATE: string | null;
+export type AudioConfigPayload = {
+	tts: {
+		OPENAI_API_BASE_URL: string;
+		OPENAI_API_KEY: string;
+		API_KEY: string;
+		ENGINE: string;
+		MODEL: string;
+		VOICE: string;
+		SPLIT_ON: string;
+		AZURE_SPEECH_REGION: string;
+		AZURE_SPEECH_OUTPUT_FORMAT: string;
+	};
+	stt: {
+		OPENAI_API_BASE_URL: string;
+		OPENAI_API_KEY: string;
+		ENGINE: string;
+		MODEL: string;
+		WHISPER_MODEL: string;
+	};
 };
 
-type AudioConfigForm = {
-	tts: Record<string, unknown>;
-	stt: Record<string, unknown>;
-	realtime?: Partial<RealtimeConfig>;
-};
-
-export const updateAudioConfig = async (token: string, payload: AudioConfigForm) => {
+export const updateAudioConfig = async (token: string, payload: AudioConfigPayload) => {
 	let error = null;
 
 	const res = await fetch(`${AUDIO_API_BASE_URL}/config/update`, {
@@ -64,7 +66,7 @@ export const updateAudioConfig = async (token: string, payload: AudioConfigForm)
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
+			console.log(err);
 			error = err.detail;
 			return null;
 		});
@@ -76,12 +78,9 @@ export const updateAudioConfig = async (token: string, payload: AudioConfigForm)
 	return res;
 };
 
-export const transcribeAudio = async (token: string, file: File, language?: string) => {
+export const transcribeAudio = async (token: string, file: File) => {
 	const data = new FormData();
 	data.append('file', file);
-	if (language) {
-		data.append('language', language);
-	}
 
 	let error = null;
 	const res = await fetch(`${AUDIO_API_BASE_URL}/transcriptions`, {
@@ -98,7 +97,7 @@ export const transcribeAudio = async (token: string, file: File, language?: stri
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 
@@ -135,7 +134,7 @@ export const synthesizeOpenAISpeech = async (
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 
 			return null;
 		});
@@ -147,8 +146,8 @@ export const synthesizeOpenAISpeech = async (
 	return res;
 };
 
-interface AvailableModelsResponse {
-	models: { name: string; id: string }[] | { id: string }[];
+export interface AvailableModelsResponse {
+	models: { name?: string; id: string }[];
 }
 
 export const getModels = async (token: string = ''): Promise<AvailableModelsResponse> => {
@@ -167,7 +166,7 @@ export const getModels = async (token: string = ''): Promise<AvailableModelsResp
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 
 			return null;
 		});
@@ -176,10 +175,15 @@ export const getModels = async (token: string = ''): Promise<AvailableModelsResp
 		throw error;
 	}
 
-	return res;
+	return res ?? { models: [] };
 };
 
-export const getVoices = async (token: string = '') => {
+export type AudioVoiceOption = {
+	id: string;
+	name: string;
+};
+
+export const getVoices = async (token: string = ''): Promise<{ voices: AudioVoiceOption[] }> => {
 	let error = null;
 
 	const res = await fetch(`${AUDIO_API_BASE_URL}/voices`, {
@@ -195,7 +199,7 @@ export const getVoices = async (token: string = '') => {
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 
 			return null;
 		});
@@ -204,5 +208,5 @@ export const getVoices = async (token: string = '') => {
 		throw error;
 	}
 
-	return res;
+	return res ?? { voices: [] };
 };

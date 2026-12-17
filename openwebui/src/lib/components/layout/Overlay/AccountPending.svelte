@@ -1,98 +1,119 @@
 <script lang="ts">
-	import DOMPurify from 'dompurify';
-	import { marked } from 'marked';
+	import { userSignOut } from '$lib/apis/auths';
+	import { user } from '$lib/stores';
+	import { getUserRole } from '$lib/apis/users';
+	import { onMount } from 'svelte';
+	import {
+		broadcastAuthSyncEvent,
+		clearAuthRecoveryCheckpoint,
+		clearAuthState,
+		endLogout,
+		getRequestToken,
+		startLogout
+	} from '$lib/services/auth';
 
-	import { getAdminDetails, getLogoutRedirectUrl, userSignOut } from '$lib/apis/auths';
-	import { onMount, getContext } from 'svelte';
-	import type { Readable } from 'svelte/store';
-	import type { i18n as I18n } from 'i18next';
-	import { config, WEBUI_NAME } from '$lib/stores';
-	import { WEBUI_BASE_URL } from '$lib/constants';
-
-	const i18n = getContext<Readable<I18n>>('i18n');
-
-	let adminDetails: { name: string; email: string } | null = null;
-
-	$: title = ($config?.ui?.pending_user_overlay_title ?? '').trim();
-	$: content = ($config?.ui?.pending_user_overlay_content ?? '').trim();
-
-	const signOut = async () => {
-		const res = await userSignOut().catch((err) => {
-			console.error(err);
-			return null;
-		});
-		localStorage.removeItem('token');
-		location.href = getLogoutRedirectUrl(res?.redirect_url);
+	const translations: Record<string, Record<string, string>> = {
+		'en-GB': {
+			welcome: 'Welcome to CANChat',
+			message: 'Please wait while we activate your account.',
+			message2: '(approx. 10 minutes)',
+			message3: 'Issues with your activation?',
+			action: 'Please reach out to our team here',
+			signout: 'Sign Out'
+		},
+		'fr-CA': {
+			welcome: 'Bienvenue sur CANChat',
+			message: 'Veuillez patienter pendant que nous activons votre compte.',
+			message2: '(environ 10 minutes)',
+			message3: 'Des problèmes avec votre activation?',
+			action: 'Veuillez contacter notre équipe ici',
+			signout: 'Déconnexion'
+		}
 	};
 
-	onMount(async () => {
-		adminDetails = await getAdminDetails(localStorage.token).catch((err) => {
-			console.error(err);
-			return null;
-		});
+	let currentLang: keyof typeof translations = 'en-GB';
+	$: currentLangDisplay = currentLang === 'en-GB' ? 'Français' : 'English';
+	$: currentTranslation = translations[currentLang];
+
+	const toggleLanguage = () => {
+		currentLang = currentLang === 'en-GB' ? 'fr-CA' : 'en-GB';
+	};
+
+	onMount(() => {
+		const checkUserRole = async () => {
+			try {
+				const role = await getUserRole(getRequestToken());
+				if (role !== 'pending') {
+					location.href = '/';
+				}
+			} catch (error: any) {
+				console.error('Error checking user role:', error);
+			}
+		};
+
+		const interval = setInterval(checkUserRole, 60000);
+		checkUserRole();
+
+		return () => clearInterval(interval);
 	});
 </script>
 
-<div
-	class="fixed inset-0 z-999 overflow-y-auto bg-base-0 text-base-1000 dark:bg-base-1000 dark:text-base-0"
->
-	<div class="w-full absolute top-0 left-0 right-0 h-8 drag-region"></div>
-	<main
-		id="main-content"
-		tabindex="-1"
-		class="min-h-dvh w-full p-6 flex flex-col items-center justify-center text-center"
+<div class="fixed w-full h-full flex z-[999]">
+	<div
+		class="absolute w-full h-full backdrop-blur-lg bg-white/10 dark:bg-gray-900/50 flex justify-center"
+		style="-webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);"
 	>
-		<div class="my-auto w-full sm:max-w-xl py-20 sm:pb-10 sm:pt-0 dark:text-base-100">
-			<h1 class="text-xl font-normal whitespace-pre-wrap">
-				{title || $i18n.t('Account Activation Pending')}
-			</h1>
+		<div class="m-auto pb-10 flex flex-col justify-center">
+			<div class="max-w-lg">
+				<button
+					class="text-sm text-center w-full mb-5 text-gray-700 dark:text-gray-200 underline"
+					on:click={toggleLanguage}
+				>
+					{currentLangDisplay}
+				</button>
+				<div class="text-center dark:text-white text-2xl font-medium z-50">
+					{currentTranslation.welcome}
+				</div>
+				<div class="mt-6 text-center text-lg dark:text-gray-200 w-full">
+					{currentTranslation.message}
+					<br />
+					{currentTranslation.message2}
+					<br />
+					<br />
+					{currentTranslation.message3}
+					<br />
+					<a
+						href="mailto:ssc.canchat-support-assistance-canchat.spc@ssc-spc.gc.ca"
+						class="underline"
+					>
+						{currentTranslation.action}
+					</a>
+				</div>
+				{#if location.hostname === 'localhost'}
+					<div class="mt-6 mx-auto relative group w-fit">
+						<button
+							class="text-xs text-center w-full mt-3 text-gray-700 dark:text-gray-200 underline"
+							on:click={async () => {
+								startLogout();
 
-			<div
-				class="mt-3 text-xs leading-5 text-balance text-base-500 dark:text-base-400 [&_a]:underline"
-			>
-				{#if content}
-					{@html DOMPurify.sanitize(marked.parse(content.replace(/\n/g, '<br>')) as string)}
-				{:else}
-					{$i18n.t('Your account status is currently pending activation.')}
-					{$i18n.t(
-						'To access the WebUI, please reach out to the administrator. Admins can manage user statuses from the Admin Panel.'
-					)}
+								try {
+									await userSignOut();
+									clearAuthRecoveryCheckpoint();
+									broadcastAuthSyncEvent('logout');
+									await user.set(undefined);
+									clearAuthState();
+									location.href = '/auth';
+								} catch (error) {
+									endLogout();
+									throw error;
+								}
+							}}
+						>
+							{currentTranslation.signout}
+						</button>
+					</div>
 				{/if}
 			</div>
-
-			{#if adminDetails}
-				<p class="mt-1 text-xs leading-5 text-base-500 dark:text-base-400">
-					{$i18n.t('Admin')}: {adminDetails.name} ·
-					<a
-						class="underline hover:text-base-1000 dark:hover:text-base-0 transition"
-						href="mailto:{adminDetails.email}">{adminDetails.email}</a
-					>
-				</p>
-			{/if}
-
-			<div class="mt-6 flex justify-center gap-1">
-				<button
-					class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0"
-					on:click={() => (location.href = '/')}
-				>
-					{$i18n.t('Check Again')}
-				</button>
-				<button
-					class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-normal text-base-600 transition hover:bg-base-100 hover:text-base-900 dark:text-base-400 dark:hover:bg-base-850 dark:hover:text-base-0"
-					on:click={signOut}
-				>
-					{$i18n.t('Sign Out')}
-				</button>
-			</div>
 		</div>
-	</main>
-
-	<div class="fixed top-0 left-0 m-10 z-50">
-		<img
-			crossorigin="anonymous"
-			src="{WEBUI_BASE_URL}/static/favicon.png"
-			class="w-6 rounded-full"
-			alt="{$WEBUI_NAME} logo"
-		/>
 	</div>
 </div>

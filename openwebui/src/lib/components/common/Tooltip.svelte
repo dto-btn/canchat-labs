@@ -3,110 +3,97 @@
 
 	import { onDestroy } from 'svelte';
 
-	import tippy, {
-		type Instance as TippyInstance,
-		type Placement as TippyPlacement,
-		type Props as TippyProps
-	} from 'tippy.js';
+	import tippy, { type Instance, type Placement } from 'tippy.js';
 
-	export let elementId = '';
-
-	export let as = 'div';
-	export let className = 'flex';
-
-	export let placement: TippyPlacement = 'top';
+	export let placement: Placement = 'top';
 	export let content = `I'm a tooltip!`;
 	export let touch = true;
+	export let className = 'flex';
 	export let theme = '';
-	export let offset: TippyProps['offset'] = [0, 4];
-	export let allowHTML = false;
-	export let tippyOptions: Partial<TippyProps> = {};
-	export let interactive = false;
+	export let offset: [number, number] = [0, 4];
+	export let allowHTML = true;
+	export let popperOptions: Record<string, any> = {};
+	export let tippyOptions: Record<string, any> = {};
+	export let tooltipID = '';
+	export let describe = false;
 
-	export let onClick = () => {};
+	let tooltipElement: HTMLDivElement;
+	let tooltipInstance: Instance | undefined;
+	$: descriptionId =
+		describe && content && tooltipInstance
+			? `tooltip-description-${tooltipInstance.id}`
+			: undefined;
 
-	let tooltipElement: HTMLElement | null = null;
-	let tooltipInstance: TippyInstance | null = null;
-
-	function destroyInstance() {
-		if (tooltipInstance) {
-			tooltipInstance.destroy();
-			tooltipInstance = null;
-		}
-	}
-
-	$: if (tooltipElement && (content || elementId)) {
-		let tooltipContent: string | Element | DocumentFragment | null = null;
-
-		if (elementId) {
-			tooltipContent = document.getElementById(elementId);
-		} else {
-			tooltipContent = allowHTML ? DOMPurify.sanitize(content) : content;
-		}
-
-		// After the element changes, the old instance must be destroyed, otherwise the detached tippy floating DOM will be left behind
-		if (tooltipInstance && tooltipInstance.reference !== tooltipElement) {
-			destroyInstance();
-		}
-
-		if (tooltipInstance) {
-			tooltipInstance.setContent(tooltipContent ?? '');
-		} else {
-			if (content) {
-				tooltipInstance = tippy(tooltipElement, {
-					content: tooltipContent ?? '',
-					placement,
-					allowHTML,
-					touch,
-					trigger: 'mouseenter focusin',
-					onShow: () => {
-						const focused = document.activeElement;
-						if (
-							!tooltipElement?.matches(':hover') &&
-							tooltipElement?.contains(focused) &&
-							!focused?.matches(':focus-visible')
-						) {
-							return false;
-						}
-					},
-					...(theme !== '' ? { theme } : { theme: 'dark' }),
-					arrow: false,
-					offset,
-					...(interactive ? { interactive: true, aria: { expanded: false } } : {}),
-					plugins: [
-						{
-							fn: (instance) => {
-								const onKeyDown = (e: KeyboardEvent) => {
-									if (e.key === 'Escape') {
-										e.stopPropagation();
-										instance.hide();
-									}
-								};
-
-								return {
-									onMount: () => document.addEventListener('keydown', onKeyDown),
-									onHide: () => document.removeEventListener('keydown', onKeyDown),
-									onDestroy: () => document.removeEventListener('keydown', onKeyDown)
-								};
-							}
-						}
-					],
-					...tippyOptions
-				});
+	const hideOnEsc = {
+		name: 'hideOnEsc',
+		defaultValue: true,
+		fn({ reference, popper, hide }: Instance) {
+			function onKeyDown(event: KeyboardEvent) {
+				if (event.key === 'Escape') {
+					const ownsFocus =
+						reference.contains(document.activeElement) || popper.contains(document.activeElement);
+					hide();
+					if (ownsFocus) {
+						event.preventDefault();
+						event.stopPropagation();
+					}
+				}
 			}
+
+			return {
+				onShow() {
+					window.addEventListener('keydown', onKeyDown, true);
+				},
+				onHide() {
+					window.removeEventListener('keydown', onKeyDown, true);
+				}
+			};
+		}
+	};
+
+	$: if (tooltipElement && content) {
+		if (tooltipInstance) {
+			tooltipInstance.setContent(DOMPurify.sanitize(content));
+		} else {
+			tooltipInstance = tippy(tooltipElement, {
+				appendTo: () => document.body,
+				content: DOMPurify.sanitize(content),
+				trigger: 'mouseenter focus focusin',
+				interactive: true,
+				placement: placement,
+				aria: {
+					content: 'auto',
+					expanded: false
+				},
+				allowHTML: allowHTML,
+				touch: touch,
+				...(theme !== '' ? { theme } : { theme: 'dark' }),
+				arrow: false,
+				offset: offset,
+				...tippyOptions,
+				plugins: [hideOnEsc],
+				popperOptions: popperOptions
+			});
 		}
 	} else if (tooltipInstance && content === '') {
-		destroyInstance();
+		tooltipInstance.destroy();
+		tooltipInstance = undefined;
 	}
 
 	onDestroy(() => {
-		destroyInstance();
+		if (tooltipInstance) {
+			tooltipInstance.destroy();
+		}
 	});
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<svelte:element this={as} bind:this={tooltipElement} class={className} on:click={onClick}>
-	<slot />
-</svelte:element>
-
-<slot name="tooltip"></slot>
+<div bind:this={tooltipElement} class={className}>
+	<slot {descriptionId} />
+	{#if descriptionId}
+		<span id={descriptionId} hidden
+			>{allowHTML
+				? DOMPurify.sanitize(content, { RETURN_DOM_FRAGMENT: true }).textContent
+				: content}</span
+		>
+	{/if}
+</div>

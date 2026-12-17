@@ -1,62 +1,34 @@
 <script lang="ts">
-	const i18n = getContext('i18n');
-	import { getContext } from 'svelte';
-	import { v4 as uuidv4 } from 'uuid';
-	export let id = `password-input-${uuidv4()}`;
+	import { getI18n } from '$lib/utils/context';
+
+	const i18n = getI18n();
+
 	export let value: string = '';
 	export let placeholder = '';
-	export let type = 'text';
-	export let required = false;
+	export let required = true;
 	export let readOnly = false;
-	export let variant: 'plain' | 'settings' = 'plain';
-	export let outerClassName = 'flex flex-1';
-	export let inputClassName = '';
-	export let showButtonClassName = '';
-	export let screenReader = true;
-	export let autocomplete = 'off';
-	export let name: string | undefined = undefined;
-	let className = '';
-	export { className as class };
+	export let outerClassName = 'flex flex-1 bg-transparent';
+	export let inputClassName =
+		'w-full text-sm py-0.5 placeholder:text-gray-300 dark:placeholder:text-gray-700 bg-transparent outline-none';
+	export let showButtonClassName = 'pl-1.5  transition bg-transparent';
 
 	let show = false;
-
-	$: outerClass =
-		variant === 'settings'
-			? `${outerClassName} h-7 items-center rounded-lg border border-base-100/50 bg-base-50/40 px-2 transition-colors focus-within:border-blue-400 dark:border-base-0/[0.04] dark:bg-base-0/[0.03] dark:focus-within:border-blue-500`
-			: outerClassName;
-	$: inputBaseClass =
-		variant === 'settings'
-			? 'min-w-0 flex-1 bg-transparent text-xs text-base-700 outline-hidden placeholder:text-base-300 disabled:text-base-500 dark:text-base-300 dark:placeholder:text-base-700'
-			: 'w-full bg-transparent py-0.5 text-sm outline-hidden';
-	$: resolvedInputClass = `${inputBaseClass} ${variant === 'plain' ? className : ''} ${inputClassName} ${
-		show ? '' : 'password'
-	}`;
-	$: buttonClass =
-		variant === 'settings'
-			? `ml-1.5 bg-transparent text-base-400 transition hover:text-base-700 dark:text-base-500 dark:hover:text-base-300 ${showButtonClassName}`
-			: `min-w-6 pl-1.5 bg-transparent transition ${showButtonClassName}`;
 </script>
 
-<div class="relative {outerClass}">
-	{#if screenReader}
-		<label class="sr-only" for={id}>{placeholder || $i18n.t('Password')}</label>
-	{/if}
+<div class={outerClassName}>
 	<input
-		{id}
-		class={resolvedInputClass}
+		class={`${inputClassName} ${show ? '' : 'password'}`}
 		{placeholder}
-		type={type === 'password' && !show ? 'password' : 'text'}
 		bind:value
-		{name}
 		required={required && !readOnly}
 		disabled={readOnly}
-		{autocomplete}
+		autocomplete="off"
+		type="text"
 	/>
 	<button
-		class={buttonClass}
 		type="button"
-		aria-pressed={show}
-		aria-label={$i18n.t('Make password visible in the user interface')}
+		aria-label={show ? $i18n.t('Hide value') : $i18n.t('Show value')}
+		class={showButtonClassName}
 		on:click={(e) => {
 			e.preventDefault();
 			show = !show;
@@ -67,7 +39,6 @@
 				xmlns="http://www.w3.org/2000/svg"
 				viewBox="0 0 16 16"
 				fill="currentColor"
-				aria-hidden="true"
 				class="size-4"
 			>
 				<path
@@ -85,7 +56,6 @@
 				viewBox="0 0 16 16"
 				fill="currentColor"
 				class="size-4"
-				aria-hidden="true"
 			>
 				<path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" />
 				<path

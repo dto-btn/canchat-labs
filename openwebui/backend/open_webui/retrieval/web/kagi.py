@@ -1,13 +1,17 @@
 import logging
 from typing import Optional
 
-import requests
 from open_webui.retrieval.web.main import SearchResult, get_filtered_results
+from open_webui.retrieval.web.utils import get_json_with_timeout
+from open_webui.env import SRC_LOG_LEVELS
 
 log = logging.getLogger(__name__)
+log.setLevel(SRC_LOG_LEVELS["RAG"])
 
 
-def search_kagi(api_key: str, query: str, count: int, filter_list: Optional[list[str]] = None) -> list[SearchResult]:
+def search_kagi(
+    api_key: str, query: str, count: int, filter_list: Optional[list[str]] = None
+) -> list[SearchResult]:
     """Search using Kagi's Search API and return the results as a list of SearchResult objects.
 
     The Search API will inherit the settings in your account, including results personalization and snippet length.
@@ -17,24 +21,31 @@ def search_kagi(api_key: str, query: str, count: int, filter_list: Optional[list
         query (str): The query to search for
         count (int): The number of results to return
     """
-    url = 'https://kagi.com/api/v1/search'
+    url = "https://kagi.com/api/v0/search"
     headers = {
-        'Authorization': f'Bearer {api_key}',
+        "Authorization": f"Bot {api_key}",
     }
-    params = {'query': query, 'limit': count}
+    params = {"q": query, "limit": count}
 
-    response = requests.post(url, headers=headers, json=params)
-    response.raise_for_status()
-    json_response = response.json()
-    search_results = json_response.get('data', {}).get('search', [])
-    if filter_list:
-        search_results = get_filtered_results(search_results, filter_list)
+    json_response = get_json_with_timeout(
+        url,
+        provider_name="Kagi search",
+        headers=headers,
+        params=params,
+    )
+    search_results = json_response.get("data", [])
 
     results = [
-        SearchResult(link=result['url'], title=result['title'], snippet=result.get('snippet'))
+        SearchResult(
+            link=result["url"], title=result["title"], snippet=result.get("snippet")
+        )
         for result in search_results
+        if result["t"] == 0
     ]
 
-    log.debug('Kagi search results: %s', results)
+    print(results)
+
+    if filter_list:
+        results = get_filtered_results(results, filter_list)
 
     return results

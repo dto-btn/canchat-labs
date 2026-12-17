@@ -85,16 +85,46 @@
       "allowedVersions": "<0.11.0"
     },
     {
-      "description": "Preserve Vite 6 compatibility",
+      "description": "Preserve Canchat v2 Svelte 4 compiler compatibility",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["vite"],
-      "allowedVersions": "<7.0.0"
+      "matchPackageNames": ["svelte"],
+      "allowedVersions": ">=4.0.0 <5.0.0"
     },
     {
-      "description": "Preserve Svelte Vite plugin 5 compatibility",
+      "description": "Preserve Canchat v2 Vite 5 build compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite"],
+      "allowedVersions": ">=5.0.0 <6.0.0"
+    },
+    {
+      "description": "Preserve Svelte 4 Vite plugin compatibility",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@sveltejs/vite-plugin-svelte"],
-      "allowedVersions": "<6.0.0"
+      "allowedVersions": ">=3.0.0 <4.0.0"
+    },
+    {
+      "description": "Preserve Svelte 4 Bits UI compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["bits-ui"],
+      "allowedVersions": ">=0.19.0 <0.20.0"
+    },
+    {
+      "description": "Preserve Svelte 4 Sonner compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["svelte-sonner"],
+      "allowedVersions": ">=0.3.0 <0.4.0"
+    },
+    {
+      "description": "Preserve Svelte 4 Confetti compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["svelte-confetti"],
+      "allowedVersions": ">=1.0.0 <2.0.0"
+    },
+    {
+      "description": "Preserve Svelte 4 Prettier plugin compatibility",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["prettier-plugin-svelte"],
+      "allowedVersions": ">=3.0.0 <4.0.0"
     },
     {
       "description": "Preserve Vitest 4 compatibility",

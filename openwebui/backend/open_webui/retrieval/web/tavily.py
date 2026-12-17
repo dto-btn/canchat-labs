@@ -1,53 +1,40 @@
-from __future__ import annotations
-
 import logging
 
-import requests
-from open_webui.env import TAVILY_API_BASE_URL
-from open_webui.retrieval.web.main import SearchResult, get_filtered_results
+from open_webui.retrieval.web.main import SearchResult
+from open_webui.retrieval.web.utils import request_json_with_timeout
+from open_webui.env import SRC_LOG_LEVELS
 
 log = logging.getLogger(__name__)
+log.setLevel(SRC_LOG_LEVELS["RAG"])
 
 
-def search_tavily(
-    api_key: str,
-    query: str,
-    count: int,
-    filter_list: list[str] | None = None,
-    search_depth: str = 'basic',
-    # **kwargs,
-) -> list[SearchResult]:
+def search_tavily(api_key: str, query: str, count: int) -> list[SearchResult]:
     """Search using Tavily's Search API and return the results as a list of SearchResult objects.
 
     Args:
         api_key (str): A Tavily Search API key
         query (str): The query to search for
-        count (int): The maximum number of results to return
-        search_depth (str): Tavily search depth
 
     Returns:
-        A list of SearchResult objects.
+        list[SearchResult]: A list of search results
     """
-    url = f'{TAVILY_API_BASE_URL}/search'
-    headers = {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {api_key}',
-    }
-    data = {'query': query, 'max_results': count, 'search_depth': search_depth}
-    response = requests.post(url, headers=headers, json=data)
-    response.raise_for_status()
+    url = "https://api.tavily.com/search"
+    data = {"query": query, "api_key": api_key}
 
-    json_response = response.json()
+    json_response = request_json_with_timeout(
+        "POST",
+        url,
+        provider_name="Tavily search",
+        json=data,
+    )
 
-    results = json_response.get('results', [])
-    if filter_list:
-        results = get_filtered_results(results, filter_list)
+    raw_search_results = json_response.get("results", [])
 
     return [
         SearchResult(
-            link=result['url'],
-            title=result.get('title', ''),
-            snippet=result.get('content'),
+            link=result["url"],
+            title=result.get("title", ""),
+            snippet=result.get("content"),
         )
-        for result in results
+        for result in raw_search_results[:count]
     ]

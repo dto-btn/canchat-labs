@@ -1,77 +1,9 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 
-export const getLeaderboard = async (token: string = '', query: string = '') => {
+export const getConfig = async (token: string = '') => {
 	let error = null;
 
-	const searchParams = new URLSearchParams();
-	if (query) searchParams.append('query', query);
-
-	const res = await fetch(
-		`${WEBUI_API_BASE_URL}/evaluations/leaderboard?${searchParams.toString()}`,
-		{
-			method: 'GET',
-			headers: {
-				Accept: 'application/json',
-				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
-			}
-		}
-	)
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			error = err.detail;
-			console.error(err);
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getModelHistory = async (token: string = '', modelId: string, days: number = 30) => {
-	let error = null;
-
-	const searchParams = new URLSearchParams();
-	searchParams.append('days', days.toString());
-
-	const res = await fetch(
-		`${WEBUI_API_BASE_URL}/evaluations/leaderboard/${encodeURIComponent(modelId)}/history?${searchParams.toString()}`,
-		{
-			method: 'GET',
-			headers: {
-				Accept: 'application/json',
-				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
-			}
-		}
-	)
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			error = err.detail;
-			console.error(err);
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const getFeedbackModelIds = async (token: string = '') => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/feedbacks/models`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/config`, {
 		method: 'GET',
 		headers: {
 			Accept: 'application/json',
@@ -83,9 +15,12 @@ export const getFeedbackModelIds = async (token: string = '') => {
 			if (!res.ok) throw await res.json();
 			return res.json();
 		})
+		.then((json) => {
+			return json;
+		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 
@@ -96,32 +31,61 @@ export const getFeedbackModelIds = async (token: string = '') => {
 	return res;
 };
 
-export const getFeedbackItems = async (
+export const updateConfig = async (token: string, config: object) => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/config`, {
+		method: 'POST',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			authorization: `Bearer ${token}`
+		},
+		body: JSON.stringify({
+			...config
+		})
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			error = err.detail;
+			console.log(err);
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export const getAllFeedbacks = async (
 	token: string = '',
-	orderBy,
-	direction,
-	page,
-	modelId: string = ''
+	options: { page?: number; limit?: number; search?: string } = {}
 ) => {
 	let error = null;
 
-	const searchParams = new URLSearchParams();
-	if (orderBy) searchParams.append('order_by', orderBy);
-	if (direction) searchParams.append('direction', direction);
-	if (page) searchParams.append('page', page.toString());
-	if (modelId) searchParams.append('model_id', modelId);
+	const { page = 1, limit = 10, search } = options;
+	const params = new URLSearchParams({
+		page: page.toString(),
+		limit: limit.toString()
+	});
 
-	const res = await fetch(
-		`${WEBUI_API_BASE_URL}/evaluations/feedbacks/list?${searchParams.toString()}`,
-		{
-			method: 'GET',
-			headers: {
-				Accept: 'application/json',
-				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
-			}
+	if (search && search.trim()) {
+		params.append('search', search.trim());
+	}
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/feedbacks/all/paginated?${params}`, {
+		method: 'GET',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			authorization: `Bearer ${token}`
 		}
-	)
+	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();
 			return res.json();
@@ -131,7 +95,7 @@ export const getFeedbackItems = async (
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 
@@ -142,23 +106,22 @@ export const getFeedbackItems = async (
 	return res;
 };
 
-export const exportAllFeedbacks = async (token: string = '', modelId: string = '') => {
+export const getFeedbacksCount = async (token: string = '', search?: string) => {
 	let error = null;
 
-	const searchParams = new URLSearchParams();
-	if (modelId) searchParams.append('model_id', modelId);
+	const params = new URLSearchParams();
+	if (search && search.trim()) {
+		params.append('search', search.trim());
+	}
 
-	const res = await fetch(
-		`${WEBUI_API_BASE_URL}/evaluations/feedbacks/all/export?${searchParams.toString()}`,
-		{
-			method: 'GET',
-			headers: {
-				Accept: 'application/json',
-				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
-			}
+	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/feedbacks/count?${params}`, {
+		method: 'GET',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			authorization: `Bearer ${token}`
 		}
-	)
+	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();
 			return res.json();
@@ -168,7 +131,70 @@ export const exportAllFeedbacks = async (token: string = '', modelId: string = '
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+// Legacy function for backward compatibility (now calling original endpoint)
+export const getAllFeedbacksLegacy = async (token: string = '') => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/feedbacks/all`, {
+		method: 'GET',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.then((json) => {
+			return json;
+		})
+		.catch((err) => {
+			error = err.detail;
+			console.log(err);
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export const exportAllFeedbacks = async (token: string = '') => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/feedbacks/all/export`, {
+		method: 'GET',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.then((json) => {
+			return json;
+		})
+		.catch((err) => {
+			error = err.detail;
+			console.log(err);
 			return null;
 		});
 
@@ -199,7 +225,7 @@ export const createNewFeedback = async (token: string, feedback: object) => {
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 
@@ -230,7 +256,7 @@ export const getFeedbackById = async (token: string, feedbackId: string) => {
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 
@@ -261,7 +287,7 @@ export const updateFeedbackById = async (token: string, feedbackId: string, feed
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 
@@ -289,7 +315,7 @@ export const deleteFeedbackById = async (token: string, feedbackId: string) => {
 		})
 		.catch((err) => {
 			error = err.detail;
-			console.error(err);
+			console.log(err);
 			return null;
 		});
 

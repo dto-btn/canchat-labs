@@ -1,752 +1,229 @@
 <script lang="ts">
-	import { getPageContext, onTabLeave } from '$lib/utils/page';
-	const { goto } = getPageContext();
+	import { getI18n } from '$lib/utils/context';
 
-	import CommentsDropdown from '$lib/components/comments/CommentsDropdown.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	let comments: CommentsRequest | null = null;
-	import { onMount, onDestroy, tick, getContext } from 'svelte';
-	import type { Writable } from 'svelte/store';
-	import type { i18n as i18nType } from 'i18next';
-	import { beforeNavigate } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	import AccessButton from '$lib/components/common/AccessButton.svelte';
-	import Dropdown from '$lib/components/common/Dropdown.svelte';
-	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
-	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
-	import DiffEditorModal from '$lib/components/common/DiffEditorModal.svelte';
-	import Clipboard from '$lib/components/icons/Clipboard.svelte';
-	import Check from '$lib/components/icons/Check.svelte';
-	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
-	import AccessControlModal from '../common/AccessControlModal.svelte';
-	import { user, settings } from '$lib/stores';
-	import { slugify, formatDate, copyToClipboard } from '$lib/utils';
-	import Spinner from '$lib/components/common/Spinner.svelte';
-	import XMark from '$lib/components/icons/XMark.svelte';
-	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';
-	import {
-		getPromptHistory,
-		getPromptDiff,
-		getPromptHistoryEntry,
-		setProductionPromptVersion,
-		deletePromptHistoryVersion,
-		updatePromptMetadata,
-		updatePromptAccessGrants,
-		getPromptTags
-	} from '$lib/apis/prompts';
-	import dayjs from 'dayjs';
-	import localizedFormat from 'dayjs/plugin/localizedFormat';
-	import Tags from '$lib/components/common/Tags.svelte';
-	import VersionMenuItem from '../common/VersionMenuItem.svelte';
-	import VersionDiff from '../common/VersionDiff.svelte';
+	import AccessControl from '../common/AccessControl.svelte';
+	import { goto } from '$lib/navigation';
 
-	dayjs.extend(localizedFormat);
 	export let onSubmit: Function;
 	export let edit = false;
 	export let prompt: any = null;
-	export let clone = false;
-	export let disabled = false;
-	export let modal = false;
-	export let onCancel: Function = () => {};
-	const i18n = getContext<Writable<i18nType>>('i18n');
+
+	const i18n = getI18n();
 
 	let loading = false;
-	let ready = false;
-	let name = '';
+
+	let title = '';
+	let baseCommand = '';
 	let command = '';
 	let content = '';
-	let savedContent = '';
-	let tags: { name: string }[] = [];
-	let commitMessage = '';
-	let isProduction = true;
-	let accessGrants = [];
-	let showAccessControlModal = false;
-	let savedAccessGrants = [];
-	let hasManualEdit = false;
-	let history: any[] = [];
-	let productionEntry: any = null;
-	let historyLoading = false;
-	let historyError = false;
-	let selectedHistoryEntry: any = null;
-	let historyPage = 0;
-	let historyHasMore = false;
-	let showHistory = false;
-	let editingHistory = false;
-	let historyDiff: any = null;
-	let comparing = false;
-	let contentCopied = false;
-	let contentInput: HTMLTextAreaElement;
-	let originalName = '';
-	let originalCommand = '';
-	let originalTags: { name: string }[] = [];
-	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-	let copyTimer: ReturnType<typeof setTimeout> | null = null;
-	let metadataSave: Promise<void> = Promise.resolve();
-	let suggestionTags: { name: string }[] = [];
-	let showDiscard = false;
-	let showDeleteVersion = false;
-	let deleteVersionId: string | null = null;
-	let discardAction: () => void = () => {};
-	let showComparison = false;
-	let comparison: {
-		promptId: string | undefined;
-		versionId: string | undefined;
-		productionVersionId: string | undefined;
-		content: string;
-		path: string;
-	} | null = null;
 
-	$: selectedVersionId = selectedHistoryEntry?.id ?? prompt?.version_id;
-	$: historical = edit && !!selectedHistoryEntry && selectedVersionId !== prompt?.version_id;
-	$: readOnly = disabled || (historical && !editingHistory);
-	$: metadataDirty =
-		name !== originalName ||
-		command !== originalCommand ||
-		JSON.stringify(tags) !== JSON.stringify(originalTags);
-	$: dirty = ready && !disabled && (content !== savedContent || !!commitMessage || metadataDirty);
-	$: if (!edit && !hasManualEdit) command = name !== '' ? slugify(name) : '';
+	let accessControl: any = null;
 
-	const compareRevision = () => {
-		if (!ready || readOnly || loading || historyLoading) return;
-		comparison = {
-			promptId: prompt?.id,
-			versionId: selectedVersionId,
-			productionVersionId: prompt?.version_id,
-			content,
-			path: `${command || 'prompt'}.md`
-		};
-		showComparison = true;
-	};
-	const applyComparison = (result: string) => {
-		if (
-			!comparison ||
-			readOnly ||
-			loading ||
-			comparison.promptId !== prompt?.id ||
-			comparison.versionId !== selectedVersionId ||
-			comparison.productionVersionId !== prompt?.version_id ||
-			comparison.content !== content
-		)
-			throw new Error($i18n.t('The prompt has changed. Reopen the comparison before applying.'));
-		content = result;
+	const generateRandomSuffix = () => {
+		const characters = 'abcdefghijklmnopqrstuvwxyz0123456789';
+		let result = '';
+		for (let i = 0; i < 5; i++) {
+			result += characters.charAt(Math.floor(Math.random() * characters.length));
+		}
+		return result;
 	};
 
-	const confirmDiscard = (action: () => void) => {
-		if (dirty) {
-			discardAction = action;
-			showDiscard = true;
-		} else action();
-	};
-	onTabLeave(() => !dirty || loading || window.confirm($i18n.t('Discard unsaved changes?')));
-	beforeNavigate(({ cancel }) => {
-		if (dirty && !loading && !window.confirm($i18n.t('Discard unsaved changes?'))) cancel();
-	});
-
-	const validateCommandString = (value: string) => /^[a-zA-Z0-9_-]+$/.test(value);
-	const rememberMetadata = () => {
-		originalName = name;
-		originalCommand = command;
-		originalTags = tags;
-	};
-	const loadHistory = async (reset = false) => {
-		if (!prompt?.id || !edit || historyLoading) return;
-		historyLoading = true;
-		historyError = false;
-		const page = reset ? 0 : historyPage;
-		try {
-			const entries = await getPromptHistory(localStorage.token, prompt.id, page);
-			history = reset ? entries : [...history, ...entries];
-			historyHasMore = entries.length === 20;
-			historyPage = page + 1;
-			if (prompt.version_id) {
-				productionEntry =
-					history.find((entry) => entry.id === prompt.version_id) ||
-					(productionEntry?.id === prompt.version_id
-						? productionEntry
-						: await getPromptHistoryEntry(localStorage.token, prompt.id, prompt.version_id));
+	const generateCommandString = () => {
+		if (!edit) {
+			// Add random suffix only for private prompts
+			if (accessControl !== null) {
+				return `${baseCommand}-${generateRandomSuffix()}`;
 			}
-		} catch (error) {
-			historyError = true;
-			toast.error(`${error}`);
-		} finally {
-			historyLoading = false;
+			// For public prompts, just use the base command
+			return baseCommand;
 		}
+		return command;
 	};
-	const selectVersion = (entry: any = null) => {
-		historyDiff = null;
-		selectedHistoryEntry = entry?.id === prompt?.version_id ? null : entry;
-		content = selectedHistoryEntry
-			? (selectedHistoryEntry.snapshot.content ?? '')
-			: (prompt?.content ?? '');
-		savedContent = content;
-		commitMessage = '';
-		editingHistory = false;
-		isProduction = !selectedHistoryEntry;
-	};
-	const chooseVersion = (entry: any = null) => {
-		showHistory = false;
-		if ((entry?.id ?? prompt?.version_id) !== selectedVersionId)
-			confirmDiscard(() => selectVersion(entry));
-	};
-	const editVersion = async () => {
-		historyDiff = null;
-		editingHistory = true;
-		isProduction = false;
-		await tick();
-		contentInput?.focus();
-	};
-	const compareToCurrent = async () => {
-		if (comparing || historyDiff || !historical || editingHistory) return;
-		const fromId = selectedVersionId;
-		const toId = prompt.version_id;
-		comparing = true;
-		try {
-			const result = await getPromptDiff(localStorage.token, prompt.id, fromId, toId);
-			if (selectedVersionId !== fromId || prompt.version_id !== toId || editingHistory) return;
-			const before = result.from_snapshot as Record<string, unknown>;
-			const after = result.to_snapshot as Record<string, unknown>;
-			historyDiff = {
-				fromId,
-				toId,
-				metadata: Object.fromEntries(
-					['name', 'tags'].map((key) => [key, { before: before[key], after: after[key] }])
-				),
-				files:
-					result.content_diff.length || result.line_endings_only
-						? [{ path: $i18n.t('Prompt Content'), status: 'modified', binary: false }]
-						: [],
-				line_endings_only: result.line_endings_only,
-				content: result.content_diff.join('\n')
-			};
-		} catch (error) {
-			toast.error(`${error}`);
-		} finally {
-			comparing = false;
-		}
-	};
+
+	$: if (!edit) {
+		baseCommand = title !== '' ? title.replace(/\s+/g, '-').toLowerCase() : '';
+		command = baseCommand;
+	}
+
 	const submitHandler = async () => {
-		if (disabled) {
-			toast.error($i18n.t('You do not have permission to edit this prompt.'));
-			return;
-		}
-		if (loading || readOnly || historyLoading) return;
-		if (!name.trim() || !content.trim() || !validateCommandString(command)) {
-			toast.error($i18n.t('Enter a name, content, and a valid command.'));
-			return;
-		}
-		if (debounceTimer) clearTimeout(debounceTimer);
 		loading = true;
-		try {
-			await metadataSave;
-			const previousIds = new Set(history.map((entry) => entry.id));
-			const production = isProduction;
-			const result = await onSubmit({
-				id: prompt?.id,
-				name,
+		command = generateCommandString();
+
+		// Remove group requirement validation
+		if (validateCommandString(command)) {
+			await onSubmit({
+				title,
 				command,
 				content,
-				tags: tags.map((tag) => tag.name),
-				...(!edit ? { access_grants: accessGrants } : {}),
-				commit_message: commitMessage || undefined,
-				is_production: production
+				access_control: accessControl
 			});
-			if (!result) throw new Error($i18n.t('Failed to save prompt'));
-			prompt = result;
-			savedContent = content;
-			commitMessage = '';
-			rememberMetadata();
-			if (edit) {
-				await loadHistory(true);
-				if (production) selectVersion();
-				else {
-					const saved = history.find(
-						(entry) => !previousIds.has(entry.id) && entry.snapshot.content === content
-					);
-					if (saved) selectVersion(saved);
-				}
-			}
-		} catch (error) {
-			toast.error(`${error}`);
-		} finally {
-			loading = false;
-		}
-	};
-	const copyContent = async () => {
-		if (await copyToClipboard(content)) {
-			contentCopied = true;
-			if (copyTimer) clearTimeout(copyTimer);
-			copyTimer = setTimeout(() => (contentCopied = false), 2000);
-		}
-	};
-	const setAsProduction = async () => {
-		if (disabled) {
-			toast.error($i18n.t('You do not have permission to edit this prompt.'));
-			return;
-		}
-		if (!selectedHistoryEntry || loading) return;
-		if (debounceTimer) clearTimeout(debounceTimer);
-		loading = true;
-		try {
-			await metadataSave;
-			const result = await setProductionPromptVersion(
-				localStorage.token,
-				prompt.id,
-				selectedHistoryEntry.id
+		} else {
+			toast.error(
+				$i18n.t('Only alphanumeric characters and hyphens are allowed in the command string.')
 			);
-			if (!result) throw new Error($i18n.t('Failed to save prompt'));
-			prompt = result;
-			name = result.name;
-			tags = (result.tags || []).map((tag: string) => ({ name: tag }));
-			rememberMetadata();
-			selectVersion();
-			toast.success($i18n.t('Production version updated'));
-		} catch (error) {
-			toast.error(`${error}`);
-		} finally {
-			loading = false;
 		}
-	};
-	const handleDeleteHistory = async (historyId: string) => {
-		if (disabled || loading || historyId === prompt.version_id) return;
-		loading = true;
-		try {
-			await deletePromptHistoryVersion(localStorage.token, prompt.id, historyId);
-			if (selectedHistoryEntry?.id === historyId) selectVersion();
-			await loadHistory(true);
-			toast.success($i18n.t('Version deleted'));
-		} catch (error) {
-			toast.error(`${error}`);
-		} finally {
-			loading = false;
-		}
-	};
-	const renderDate = (timestamp: number) =>
-		$i18n.t(formatDate(timestamp * 1000), {
-			LOCALIZED_TIME: dayjs(timestamp * 1000)
-				.locale($i18n.language)
-				.format('LT'),
-			LOCALIZED_DATE: dayjs(timestamp * 1000)
-				.locale($i18n.language)
-				.format('L')
-		});
-	const debouncedSaveMetadata = () => {
-		if (disabled || !edit) return;
-		if (debounceTimer) clearTimeout(debounceTimer);
-		debounceTimer = setTimeout(() => {
-			metadataSave = metadataSave.then(async () => {
-				if (!validateCommandString(command)) {
-					toast.error(
-						$i18n.t('Only alphanumeric characters and hyphens are allowed in the command string.')
-					);
-					command = originalCommand;
-					return;
-				}
-				const savedName = name,
-					savedCommand = command,
-					savedTags = tags;
-				try {
-					const result = await updatePromptMetadata(
-						localStorage.token,
-						prompt.id,
-						savedName,
-						savedCommand,
-						savedTags.map((tag) => tag.name)
-					);
-					prompt = { ...prompt, ...result };
-					originalName = savedName;
-					originalCommand = savedCommand;
-					originalTags = savedTags;
-				} catch (error) {
-					toast.error(`${error}`);
-				}
-			});
-		}, 500);
+
+		loading = false;
 	};
 
+	const validateCommandString = (inputString: any) => {
+		// Regular expression to match only alphanumeric characters and hyphen
+		const regex = /^[a-zA-Z0-9-]+$/;
+
+		// Test the input string against the regular expression
+		return regex.test(inputString);
+	};
+
+	// Initialize with private access control for all users (including admin)
 	onMount(async () => {
+		if (!edit) {
+			// Initialize empty access control without any group or user IDs
+			// This makes prompts private by default for all users
+			accessControl = {
+				read: { group_ids: [], user_ids: [] },
+				write: { group_ids: [], user_ids: [] }
+			};
+		}
+
 		if (prompt) {
-			name = prompt.name || '';
+			title = prompt.title;
 			await tick();
-			command = prompt.command.replace(/^\//, '');
-			hasManualEdit = true;
-			content = prompt.content ?? '';
-			tags = (prompt.tags || []).map((tag: string) => ({ name: tag }));
-			accessGrants = prompt.access_grants ?? [];
+
+			baseCommand = command =
+				prompt.command.at(0) === '/' ? prompt.command.slice(1) : prompt.command;
+			content = prompt.content;
+
+			accessControl = prompt?.access_control ?? null;
 		}
-		savedContent = content;
-		rememberMetadata();
-		ready = true;
-		if (edit) await loadHistory(true);
-		try {
-			const result = await getPromptTags(localStorage.token);
-			suggestionTags = (result || []).map((tag: string) => ({ name: tag }));
-		} catch (error) {
-			console.error('Failed to load prompt tags:', error);
-		}
-	});
-	onDestroy(() => {
-		if (debounceTimer) clearTimeout(debounceTimer);
-		if (copyTimer) clearTimeout(copyTimer);
 	});
 </script>
 
-<DiffEditorModal
-	bind:show={showComparison}
-	initialContent={comparison?.content ?? ''}
-	filePath={comparison?.path ?? null}
-	onApply={applyComparison}
-/>
-
-<AccessControlModal
-	bind:show={showAccessControlModal}
-	bind:accessGrants
-	accessRoles={['read', 'write']}
-	share={$user?.permissions?.sharing?.prompts || $user?.role === 'admin'}
-	sharePublic={$user?.permissions?.sharing?.public_prompts || $user?.role === 'admin'}
-	shareUsers={($user?.permissions?.access_grants?.allow_users ?? true) || $user?.role === 'admin'}
-	allowGroups={($user?.permissions?.access_grants?.allow_groups ?? true) || $user?.role === 'admin'}
-	onChange={async () => {
-		if (edit && prompt?.id) {
-			try {
-				const saved = await updatePromptAccessGrants(localStorage.token, prompt.id, accessGrants);
-				savedAccessGrants = structuredClone(saved.access_grants);
-				toast.success($i18n.t('Saved'));
-			} catch (error) {
-				accessGrants = structuredClone(savedAccessGrants);
-				toast.error(`${error}`);
-			}
-		}
-	}}
-/>
-
-<ConfirmDialog
-	bind:show={showDiscard}
-	title={$i18n.t('Discard unsaved changes?')}
-	confirmLabel={$i18n.t('Discard')}
-	onConfirm={discardAction}
-/>
-
-<ConfirmDialog
-	bind:show={showDeleteVersion}
-	title={$i18n.t('Delete Version')}
-	message={$i18n.t(
-		"Are you sure you want to delete this version? Child versions will be relinked to this version's parent."
-	) +
-		(deleteVersionId === selectedVersionId && dirty
-			? ' ' + $i18n.t('Unsaved changes to this version will be discarded.')
-			: '')}
-	confirmLabel={$i18n.t('Delete')}
-	onConfirm={() => {
-		if (deleteVersionId) return handleDeleteHistory(deleteVersionId);
-	}}
-/>
-
-<div
-	class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden {modal
-		? 'px-5 pt-3 pb-1'
-		: ''}"
->
+<div class="w-full max-h-full">
 	<form
-		class="flex h-full min-h-0 min-w-0 flex-col"
-		aria-label={edit ? $i18n.t('Edit Prompt') : $i18n.t('Create Prompt')}
-		inert={loading}
-		on:submit|preventDefault={submitHandler}
+		class="flex flex-col max-w-lg mx-auto mt-10 mb-10"
+		on:submit|preventDefault={() => {
+			submitHandler();
+		}}
 	>
-		<div class="flex min-h-7 shrink-0 items-center justify-between gap-2">
-			{#if modal}
-				<span class="text-xs text-base-500"
-					>{clone ? $i18n.t('Clone Prompt') : $i18n.t('Create Prompt')}</span
-				>
-			{:else}
-				<button
-					type="button"
-					class="flex h-6 w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md text-xs text-base-400 transition-colors hover:text-base-700 dark:text-base-600 dark:hover:text-base-300"
-					on:click={() => goto('/workspace/prompts')}
-				>
-					<ChevronLeft className="size-3" strokeWidth="2" />{$i18n.t('Back')}
-				</button>
-			{/if}
-			<div class="flex shrink-0 items-center gap-1 pr-0.5">
-				{#if edit && prompt?.id}<CommentsDropdown
-						bind:view={comments}
-						deepLink={!modal}
-						wrapperClassName="me-2"
-						resource={{ resource_type: 'prompt', resource_id: prompt.id }}
-					/>{/if}
-
-				{#if !disabled}{#if $user?.permissions?.sharing?.prompts || $user?.role === 'admin'}<AccessButton
-							on:click={() => {
-								savedAccessGrants = structuredClone(accessGrants);
-								showAccessControlModal = true;
-							}}
-						/>{/if}
-				{:else}<span class="px-2 py-1 text-xs text-base-500">{$i18n.t('Read Only')}</span>{/if}
-				{#if modal}<button
-						type="button"
-						aria-label={$i18n.t('Close')}
-						class="p-1 text-base-500 hover:text-base-900 dark:hover:text-base-100"
-						on:click={() => confirmDiscard(() => onCancel())}><XMark className="size-4" /></button
-					>{/if}
+		<div class="w-full flex flex-col justify-center">
+			<div class="text-2xl font-medium font-primary mb-2.5">
+				{edit ? $i18n.t('Edit prompt') : $i18n.t('Create a prompt')}
 			</div>
-		</div>
 
-		<div class="shrink-0 px-1 pb-2">
-			<input
-				class="w-full {($settings?.highContrastMode ?? false)
-					? 'min-h-6'
-					: ''} bg-transparent text-sm outline-hidden"
-				placeholder={$i18n.t('Prompt Name')}
-				aria-label={$i18n.t('Prompt Name')}
-				bind:value={name}
-				on:input={debouncedSaveMetadata}
-				required
-				{disabled}
-			/>
-			<div class="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-base-500">
-				<Tooltip
-					className="min-w-0 flex-1"
-					content={`${$i18n.t('Only alphanumeric characters and hyphens are allowed')} - ${$i18n.t(
-						'Activate this command by typing "/{{COMMAND}}" to chat input.',
-						{
-							COMMAND: command
-						}
-					)}`}
-					placement="bottom-start"
-				>
-					<div class="flex min-w-0 items-center gap-0.5">
-						<span>/</span>
+			<div class="w-full flex flex-col gap-2.5">
+				<div class="w-full">
+					<div class="text-sm mb-2">{$i18n.t('Title')}</div>
+					<div class="w-full mt-1">
 						<input
-							class="min-w-0 flex-1 {($settings?.highContrastMode ?? false)
-								? 'min-h-6'
-								: ''} bg-transparent outline-hidden"
-							placeholder={$i18n.t('command')}
-							aria-label={$i18n.t('Command')}
-							bind:value={command}
-							on:input={() => {
-								hasManualEdit = true;
-								debouncedSaveMetadata();
-							}}
+							class="w-full rounded-lg py-2 px-4 text-sm bg-gray-50 dark:text-gray-300 dark:bg-gray-850 outline-none"
+							type="text"
+							bind:value={title}
+							placeholder={$i18n.t('Name your prompt')}
 							required
-							{disabled}
 						/>
 					</div>
-				</Tooltip>
-				{#if edit}
-					<Tooltip className="min-w-0 max-w-[45%]" content={$i18n.t('Click to copy ID')}>
-						<button
-							type="button"
-							class="w-full truncate font-mono text-xs text-base-400 hover:text-base-700 dark:hover:text-base-300"
-							on:click={async () => {
-								if (await copyToClipboard(prompt.id))
-									toast.success($i18n.t('ID copied to clipboard'));
-							}}>{prompt.id}</button
-						>
-					</Tooltip>
-				{/if}
-			</div>
-			<div class="mt-1">
-				<Tags
-					{tags}
-					{disabled}
-					{suggestionTags}
-					on:add={(e) => {
-						tags = [...tags, { name: e.detail }];
-						debouncedSaveMetadata();
-					}}
-					on:delete={(e) => {
-						tags = tags.filter((tag) => tag.name !== e.detail);
-						debouncedSaveMetadata();
-					}}
-				/>
-			</div>
-		</div>
+				</div>
 
-		<div
-			class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-base-100/80 bg-base-50/60 dark:border-base-0/[0.04] dark:bg-base-0/[0.03]"
-		>
-			{#if historyDiff}
-				<VersionDiff
-					diff={historyDiff}
-					currentLabel="Production"
-					showFileHeaders={false}
-					loadFileDiff={async () => ({
-						diff: historyDiff.content,
-						line_endings_only: historyDiff.line_endings_only
-					})}
-					onClose={() => (historyDiff = null)}
-				/>
-			{:else}
-				<div class="flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs">
-					<div class="min-w-0 flex-1">
-						{#if edit}
-							<Dropdown bind:show={showHistory} align="start">
-								<button
-									type="button"
-									aria-label={$i18n.t('History')}
-									class="flex max-w-full items-center gap-2 py-0.5 text-base-500 hover:text-base-900 dark:hover:text-base-100"
-									disabled={loading}
-								>
-									<span class="truncate"
-										>{historical
-											? selectedHistoryEntry.commit_message || selectedVersionId.slice(0, 7)
-											: $i18n.t('Live')}{editingHistory ? ` · ${$i18n.t('Editing')}` : ''}</span
-									><ChevronDown className="size-3 shrink-0" />
-								</button>
-								<div slot="content">
-									<DropdownMenu className="w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto">
-										<VersionMenuItem
-											entry={history.find((entry) => entry.id === prompt?.version_id) ||
-												(productionEntry?.id === prompt?.version_id ? productionEntry : null)}
-											status={$i18n.t('Live')}
-											deleteDisabledReason={disabled
-												? ''
-												: $i18n.t('Cannot delete the production version')}
-											selected={!historical}
-											onSelect={() => chooseVersion()}
-										/>
-										{#if history.some((entry) => entry.id !== prompt?.version_id)}<hr
-												class="border-base-100 dark:border-base-800"
-											/>{/if}
-										{#each history.filter((entry) => entry.id !== prompt?.version_id) as entry (entry.id)}
-											<VersionMenuItem
-												{entry}
-												selected={selectedVersionId === entry.id}
-												onSelect={() => chooseVersion(entry)}
-												onDelete={disabled
-													? undefined
-													: () => {
-															deleteVersionId = entry.id;
-															showHistory = false;
-															showDeleteVersion = true;
-														}}
-											/>
-										{/each}
-										{#if historyLoading}<div
-												class="flex items-center gap-2 px-2 py-1 text-xs text-base-500"
-											>
-												<Spinner className="size-3" />{$i18n.t('Loading...')}
-											</div>
-										{:else if historyError}<button
-												type="button"
-												on:click={() => loadHistory(historyPage === 0)}>{$i18n.t('Retry')}</button
-											>
-										{:else if !history.length}<div class="px-2 py-2 text-xs text-base-400">
-												{$i18n.t('No history available')}
-											</div>
-										{:else if historyHasMore}<hr class="border-base-100 dark:border-base-800" />
-											<button type="button" on:click={() => loadHistory()}
-												>{$i18n.t('Load more')}</button
-											>{/if}
-									</DropdownMenu>
-								</div>
-							</Dropdown>
-						{:else}<span class="text-base-500">{$i18n.t('Prompt Content')}</span>{/if}
+				<div class="w-full">
+					<div class="text-sm mb-2">{$i18n.t('Command')}</div>
+					<div class="w-full mt-1">
+						<div class="flex items-center w-full rounded-lg bg-gray-50 dark:bg-gray-850">
+							<span class="text-gray-500 pl-4">/</span>
+							<input
+								class="w-full py-2 px-2 text-sm bg-transparent outline-none"
+								type="text"
+								bind:value={command}
+								placeholder={$i18n.t('Command trigger')}
+								required
+								disabled={edit}
+							/>
+						</div>
 					</div>
-					{#if !readOnly}
-						<button
-							type="button"
-							class="shrink-0 rounded-md px-2 py-1 text-base-500 hover:bg-base-100 hover:text-base-900 disabled:opacity-50 dark:hover:bg-base-800 dark:hover:text-base-100"
-							disabled={!ready || loading || historyLoading}
-							on:click={compareRevision}>{$i18n.t('Compare revision')}</button
-						>
-					{/if}
-					<Tooltip
-						content={`${$i18n.t('Use')} {{${$i18n.t('variable')}}} ${$i18n.t('for placeholders')}`}
-						><span class="px-1 text-base-400">{'{{'}{$i18n.t('variable')}{'}}'}</span></Tooltip
-					>
-					<button
-						type="button"
-						aria-label={$i18n.t('Copy content')}
-						class="shrink-0 p-0.5 text-base-500 hover:text-base-900 dark:hover:text-base-100"
-						on:click={copyContent}
-						>{#if contentCopied}<Check className="size-3.5 text-green-500" />{:else}<Clipboard
-								className="size-3.5"
-							/>{/if}</button
-					>
 				</div>
-				<textarea
-					bind:this={contentInput}
-					bind:value={content}
-					aria-label={$i18n.t('Prompt Content')}
-					placeholder={$i18n.t('Write a summary in 50 words that summarizes {{topic}}.')}
-					readonly={readOnly}
-					required
-					spellcheck="false"
-					class="min-h-0 w-full flex-1 resize-none bg-transparent px-3 py-2 font-mono text-xs leading-relaxed outline-hidden"
-					on:keydown={(event) => {
-						if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-							event.preventDefault();
-							submitHandler();
-						}
-					}}
-				></textarea>
-			{/if}
+
+				<div>
+					<div class="text-sm mb-2">{$i18n.t('Prompt Content')}</div>
+					<div class="w-full mt-1">
+						<textarea
+							class="w-full resize-none rounded-lg py-2 px-4 text-sm bg-gray-50 dark:text-gray-300 dark:bg-gray-850 outline-none"
+							placeholder={$i18n.t(
+								'Write a summary in 50 words that summarizes [topic or keyword].'
+							)}
+							bind:value={content}
+							rows={4}
+							required
+						/>
+						<div class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+							ⓘ {$i18n.t('Format your variables using brackets like this:')}
+							<span class="text-gray-600 dark:text-gray-300 font-medium"
+								>{'{{'}{$i18n.t('variable')}{'}}'}</span
+							>
+						</div>
+					</div>
+				</div>
+			</div>
 		</div>
 
-		{#if historical}
-			<div
-				class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1 py-2 text-xs text-base-500"
-			>
-				<span
-					>{selectedHistoryEntry.id.slice(0, 7)} · {renderDate(
-						selectedHistoryEntry.created_at
-					)}</span
-				>
-				{#if !editingHistory}<div class="ml-auto flex flex-wrap justify-end gap-2">
-						<button
-							type="button"
-							class="flex h-7 items-center rounded-lg bg-base-100 px-2.5 text-xs text-base-700 disabled:opacity-60 dark:bg-base-850 dark:text-base-200"
-							disabled={comparing || !!historyDiff}
-							on:click={compareToCurrent}
-							>{#if comparing}<Spinner className="mr-1.5 size-3" />{/if}{$i18n.t(
-								'Compare to current'
-							)}</button
-						>
-						{#if !disabled}
-							<button
-								type="button"
-								class="flex h-7 items-center rounded-lg bg-base-100 px-2.5 text-xs text-base-700 dark:bg-base-850 dark:text-base-200"
-								on:click={editVersion}>{$i18n.t('Edit as new version')}</button
-							><button
-								type="button"
-								class="flex h-7 items-center rounded-lg bg-base-900 px-2.5 text-xs text-base-0 transition hover:bg-base-1000 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0"
-								on:click={() => confirmDiscard(setAsProduction)}
-								>{$i18n.t('Set as Production')}</button
-							>
-						{/if}
-					</div>{/if}
+		<div class="mt-2">
+			<div class="px-3 py-2 bg-gray-50 dark:bg-gray-950 rounded-lg">
+				<AccessControl bind:accessControl />
 			</div>
-		{/if}
+		</div>
 
-		{#if !readOnly}
-			<div class="flex shrink-0 flex-wrap items-center gap-2 py-2">
-				{#if edit}<input
-						class="min-w-0 flex-1 bg-transparent px-2 text-xs outline-hidden"
-						placeholder={$i18n.t('Describe what changed...')}
-						aria-label={$i18n.t('Commit Message')}
-						bind:value={commitMessage}
-					/>{:else}<div class="flex-1"></div>{/if}
-				<div class="ml-auto flex shrink-0 items-center gap-3">
-					{#if historical}<label
-							class="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-base-500"
-							><input
-								type="checkbox"
-								bind:checked={isProduction}
-								class="size-3 rounded border-base-300 dark:border-base-600"
-							/><span>{$i18n.t('Set as Production')}</span></label
-						>{/if}
-					<button
-						type="submit"
-						class="flex h-7 shrink-0 items-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0"
-						disabled={loading || !ready || historyLoading}
-					>
-						{edit ? $i18n.t('Save') : $i18n.t('Save & Create')}{#if loading}<Spinner
-								className="size-3"
-							/>{/if}
-					</button>
+		<div class="flex justify-end mt-2">
+			<!-- Move Cancel button here -->
+			<button
+				class="text-sm px-4 py-2 transition rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-850 dark:hover:bg-gray-800 dark:text-white"
+				on:click={() => goto('/workspace/prompts')}
+				type="button"
+			>
+				<div class="self-center font-medium">
+					{$i18n.t('Cancel')}
 				</div>
-			</div>
-		{/if}
+			</button>
+			<button
+				class="text-sm px-4 py-2 ml-2 transition rounded-lg {loading
+					? 'cursor-not-allowed bg-gray-900 dark:bg-gray-100'
+					: 'bg-gray-900 hover:bg-gray-850 text-white dark:bg-gray-100 dark:hover:bg-white dark:text-gray-800'} flex"
+				type="submit"
+				disabled={loading}
+			>
+				<div class="self-center font-medium">
+					{edit ? $i18n.t('Save Changes') : $i18n.t('Create Prompt')}
+				</div>
+				{#if loading}
+					<div class="ml-1.5 self-center">
+						<svg
+							class="w-4 h-4"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							xmlns="http://www.w3.org/2000/svg"
+						>
+							<style>
+								.spinner_ajPY {
+									transform-origin: center;
+									animation: spinner_AtaB 0.75s infinite linear;
+								}
+								@keyframes spinner_AtaB {
+									100% {
+										transform: rotate(360deg);
+									}
+								}
+							</style>
+							<path
+								d="M12,1A11,11,0,1,0,23,12,11,11,0,0,0,12,1Zm0,19a8,8,0,1,1,8-8A8,8,0,0,1,12,20Z"
+								opacity=".25"
+							/>
+							<path
+								d="M10.14,1.16a11,11,0,0,0-9,8.92A1.59,1.59,0,0,0,2.46,12,1.52,1.52,0,0,0,4.11,10.7a8,8,0,0,1,6.66-6.61A1.42,1.42,0,0,0,12,2.69h0A1.57,1.57,0,0,0,10.14,1.16Z"
+								class="spinner_ajPY"
+							/>
+						</svg>
+					</div>
+				{/if}
+			</button>
+		</div>
 	</form>
 </div>

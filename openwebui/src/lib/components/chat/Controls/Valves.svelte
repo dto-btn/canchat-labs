@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { resolveLocalizedResource } from '$lib/utils/localizedContent';
+	import { getI18n } from '$lib/utils/context';
+
 	import { toast } from 'svelte-sonner';
 
-	import { config, functions, settings, tools, user } from '$lib/stores';
-	import { createEventDispatcher, onMount, getContext, tick } from 'svelte';
+	import { functions, tools } from '$lib/stores';
+	import { createEventDispatcher, tick } from 'svelte';
 
 	import {
 		getUserValvesSpecById as getToolUserValvesSpecById,
@@ -18,28 +19,25 @@
 		getFunctions
 	} from '$lib/apis/functions';
 
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Valves from '$lib/components/common/Valves.svelte';
-	import { getChatContext } from '$lib/components/chat/context';
-
-	const { models } = getChatContext();
+	import { getRequestToken } from '$lib/services/auth';
 
 	const dispatch = createEventDispatcher();
 
-	const i18n = getContext('i18n');
+	const i18n = getI18n();
 
 	export let show = false;
 
-	let tab = $config?.features?.enable_tools ? 'tools' : 'functions';
+	let tab = 'tools';
 	let selectedId = '';
 
 	let loading = false;
 
-	let valvesSpec = null;
-	let valves = {};
+	let valvesSpec: any = null;
+	let valves: Record<string, any> = {};
 
-	let debounceTimer;
+	let debounceTimer: any;
 
 	const debounceSubmitHandler = async () => {
 		if (debounceTimer) {
@@ -55,25 +53,18 @@
 	const getUserValves = async () => {
 		loading = true;
 		if (tab === 'tools') {
-			valves = await getToolUserValvesById(localStorage.token, selectedId);
-			valvesSpec = await getToolUserValvesSpecById(localStorage.token, selectedId);
+			valves = await getToolUserValvesById(getRequestToken(), selectedId);
+			valvesSpec = await getToolUserValvesSpecById(getRequestToken(), selectedId);
 		} else if (tab === 'functions') {
-			valves = await getFunctionUserValvesById(localStorage.token, selectedId);
-			valvesSpec = await getFunctionUserValvesSpecById(localStorage.token, selectedId);
+			valves = await getFunctionUserValvesById(getRequestToken(), selectedId);
+			valvesSpec = await getFunctionUserValvesSpecById(getRequestToken(), selectedId);
 		}
 
 		if (valvesSpec) {
 			// Convert array to string
 			for (const property in valvesSpec.properties) {
 				if (valvesSpec.properties[property]?.type === 'array') {
-					if (valvesSpec.properties[property]?.input?.type === 'multiselect') {
-						continue;
-					}
-					if (valves[property] != null) {
-						valves[property] = (Array.isArray(valves[property]) ? valves[property] : []).join(',');
-					} else {
-						valves[property] = null;
-					}
+					valves[property] = (valves[property] ?? []).join(',');
 				}
 			}
 		}
@@ -86,24 +77,12 @@
 			// Convert string to array
 			for (const property in valvesSpec.properties) {
 				if (valvesSpec.properties[property]?.type === 'array') {
-					if (typeof valves[property] === 'string') {
-						valves[property] = (valves[property] ?? '')
-							.split(',')
-							.map((v) => v.trim())
-							.filter((v) => v.length > 0);
-					} else if (valves[property] == null) {
-						valves[property] = null;
-					}
-				} else if (valves[property] === '') {
-					const types = (valvesSpec.properties[property]?.anyOf ?? []).map((inner) => inner.type);
-					if (types.includes('null') && !types.includes('string')) {
-						valves[property] = null;
-					}
+					valves[property] = (valves[property] ?? '').split(',').map((v: any) => v.trim());
 				}
 			}
 
 			if (tab === 'tools') {
-				const res = await updateToolUserValvesById(localStorage.token, selectedId, valves).catch(
+				const res = await updateToolUserValvesById(getRequestToken(), selectedId, valves).catch(
 					(error) => {
 						toast.error(`${error}`);
 						return null;
@@ -115,14 +94,12 @@
 					valves = res;
 				}
 			} else if (tab === 'functions') {
-				const res = await updateFunctionUserValvesById(
-					localStorage.token,
-					selectedId,
-					valves
-				).catch((error) => {
-					toast.error(`${error}`);
-					return null;
-				});
+				const res = await updateFunctionUserValvesById(getRequestToken(), selectedId, valves).catch(
+					(error) => {
+						toast.error(`${error}`);
+						return null;
+					}
+				);
 
 				if (res) {
 					toast.success($i18n.t('Valves updated'));
@@ -148,10 +125,10 @@
 		loading = true;
 
 		if ($functions === null) {
-			functions.set(await getFunctions(localStorage.token));
+			functions.set(await getFunctions(getRequestToken()));
 		}
 		if ($tools === null) {
-			tools.set(await getTools(localStorage.token));
+			tools.set(await getTools(getRequestToken()));
 		}
 
 		loading = false;
@@ -160,7 +137,7 @@
 
 {#if show && !loading}
 	<form
-		class="flex flex-col h-full justify-between space-y-2 text-xs"
+		class="flex flex-col h-full justify-between space-y-3 text-sm"
 		on:submit|preventDefault={() => {
 			submitHandler();
 			dispatch('save');
@@ -171,54 +148,40 @@
 				<div class="flex gap-2">
 					<div class="flex-1">
 						<select
-							class="w-full rounded-sm py-1 px-1 text-xs bg-transparent outline-hidden"
-							aria-label={$i18n.t('Type')}
+							class="  w-full rounded text-xs py-2 px-1 bg-transparent outline-none"
 							bind:value={tab}
-							placeholder={$i18n.t('Select')}
+							placeholder="Select"
 						>
-							{#if $config?.features?.enable_tools}
-								<option value="tools" class="bg-base-100 dark:bg-base-800"
-									>{$i18n.t('Tools')}</option
-								>
-							{/if}
-							{#if $config?.features?.enable_functions}
-								<option value="functions" class="bg-base-100 dark:bg-base-800"
-									>{$i18n.t('Functions')}</option
-								>
-							{/if}
+							<option value="tools" class="bg-gray-100 dark:bg-gray-800">{$i18n.t('Tools')}</option>
+							<option value="functions" class="bg-gray-100 dark:bg-gray-800"
+								>{$i18n.t('Functions')}</option
+							>
 						</select>
 					</div>
 
 					<div class="flex-1">
 						<select
-							class="w-full rounded-sm py-1 px-1 text-xs bg-transparent outline-hidden"
-							aria-label={tab === 'tools' ? $i18n.t('Select a tool') : $i18n.t('Select a function')}
+							class="w-full rounded py-2 px-1 text-xs bg-transparent outline-none"
 							bind:value={selectedId}
 							on:change={async () => {
 								await tick();
 							}}
 						>
 							{#if tab === 'tools'}
-								<option value="" selected disabled class="bg-base-100 dark:bg-base-800"
+								<option value="" selected disabled class="bg-gray-100 dark:bg-gray-800"
 									>{$i18n.t('Select a tool')}</option
 								>
 
-								{#each $tools
-									.filter((tool) => !tool?.id?.startsWith('server:'))
-									.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')) as tool, toolIdx}
-									<option value={tool.id} class="bg-base-100 dark:bg-base-800"
-										>{resolveLocalizedResource(tool, $i18n.language)}</option
-									>
+								{#each $tools as tool, toolIdx}
+									<option value={tool.id} class="bg-gray-100 dark:bg-gray-800">{tool.name}</option>
 								{/each}
 							{:else if tab === 'functions'}
-								<option value="" selected disabled class="bg-base-100 dark:bg-base-800"
+								<option value="" selected disabled class="bg-gray-100 dark:bg-gray-800"
 									>{$i18n.t('Select a function')}</option
 								>
 
-								{#each $functions.sort( (a, b) => (a.name ?? '').localeCompare(b.name ?? '') ) as func, funcIdx}
-									<option value={func.id} class="bg-base-100 dark:bg-base-800"
-										>{resolveLocalizedResource(func, $i18n.language)}</option
-									>
+								{#each $functions as func, funcIdx}
+									<option value={func.id} class="bg-gray-100 dark:bg-gray-800">{func.name}</option>
 								{/each}
 							{/if}
 						</select>
@@ -227,21 +190,17 @@
 			</div>
 
 			{#if selectedId}
-				<div class="my-1 text-xs">
+				<hr class="dark:border-gray-800 my-1 w-full" />
+
+				<div class="my-2 text-xs">
 					{#if !loading}
-						<div class="chat-control-valves">
-							<Valves
-								{valvesSpec}
-								meta={(tab === 'tools' ? $tools : $functions)?.find(
-									(item) => item.id === selectedId
-								)?.meta}
-								userValves
-								bind:valves
-								on:change={() => {
-									debounceSubmitHandler();
-								}}
-							/>
-						</div>
+						<Valves
+							{valvesSpec}
+							bind:valves
+							on:change={() => {
+								debounceSubmitHandler();
+							}}
+						/>
 					{:else}
 						<Spinner className="size-5" />
 					{/if}
@@ -252,12 +211,3 @@
 {:else}
 	<Spinner className="size-4" />
 {/if}
-
-<style>
-	.chat-control-valves :global(input),
-	.chat-control-valves :global(select),
-	.chat-control-valves :global(textarea) {
-		font-size: 0.75rem;
-		line-height: 1rem;
-	}
-</style>

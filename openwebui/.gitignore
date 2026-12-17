@@ -1,5 +1,3 @@
-x.py
-yarn.lock
 .DS_Store
 node_modules
 /build
@@ -14,8 +12,7 @@ vite.config.ts.timestamp-*
 __pycache__/
 *.py[cod]
 *$py.class
-.nvmrc
-CLAUDE.md
+
 # C extensions
 *.so
 
@@ -65,7 +62,16 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+data/
 cover/
+
+# Playwright
+playwright/.auth
+playwright-report/
+test-results/
+/tests/e2e/test
+/tests/e2e/releases-backlog
+.ignore
 
 # Translations
 *.mo
@@ -143,6 +149,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.env.*
 
 # Spyder project settings
 .spyderproject
@@ -306,13 +313,8 @@ dist
 .yarn/install-state.gz
 .pnp.*
 
-# cypress artifacts
-cypress/videos
-cypress/screenshots
 .vscode/settings.json
-.cptr
-/evals/
 
-# Local temporary fixtures and screenshots
-/tmp/
-/artifacts/
+# Qdrant
+/qdrant_storage
+test/e2e/playwright.config.ts.bak

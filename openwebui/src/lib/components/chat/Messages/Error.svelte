@@ -1,51 +1,34 @@
 <script lang="ts">
+	import { getI18n } from '$lib/utils/context';
+
 	import Info from '$lib/components/icons/Info.svelte';
-	import Markdown from './Markdown.svelte';
 
-	export let content: unknown = '';
+	const i18n = getI18n();
 
-	const getErrorMessage = (value: unknown): string => {
-		if (typeof value === 'string') {
-			return value;
+	export let content = '';
+
+	const translateIfKey = (text: string) => ($i18n.exists(text) ? $i18n.t(text) : text);
+
+	const localizeErrorContent = (value: string) => {
+		const normalized = value.replace('Network Problem', $i18n.t('Network Problem'));
+		const prefixes = ['MCP: ', 'CrewAI MCP: ', 'OpenAI: ', 'Ollama: '];
+
+		for (const prefix of prefixes) {
+			if (normalized.startsWith(prefix)) {
+				return `${prefix}${translateIfKey(normalized.slice(prefix.length))}`;
+			}
 		}
 
-		if (typeof value === 'object' && value !== null) {
-			const error = 'error' in value ? value.error : null;
-
-			if (
-				typeof error === 'object' &&
-				error !== null &&
-				'message' in error &&
-				typeof error.message === 'string'
-			) {
-				return error.message;
-			}
-
-			if ('detail' in value && typeof value.detail === 'string') {
-				return value.detail;
-			}
-
-			if ('message' in value && typeof value.message === 'string') {
-				return value.message;
-			}
-
-			return JSON.stringify(value) ?? String(value);
-		}
-
-		return JSON.stringify(value) ?? String(value);
+		return translateIfKey(normalized);
 	};
-
-	$: message = getErrorMessage(content) || 'Error submitting message';
 </script>
 
-<div
-	class="my-1.5 flex w-full items-start gap-2 rounded-2xl bg-base-1000/[0.03] px-3 py-2 text-base-500 dark:bg-base-0/[0.04] dark:text-base-400"
->
-	<Info className="mt-0.5 size-4 shrink-0 text-base-400 dark:text-base-500" strokeWidth="1.8" />
+<div class="flex my-2 gap-2.5 border px-4 py-3 border-red-600/10 bg-red-600/10 rounded-lg">
+	<div class=" self-start mt-0.5">
+		<Info className="size-5 text-red-700 dark:text-red-400" />
+	</div>
 
-	<div
-		class="markdown-prose min-w-0 text-[0.8125rem]! leading-5! text-base-500! dark:text-base-400! [&_p]:leading-5!"
-	>
-		<Markdown content={message} allowRemoteContent={false} editCodeBlock={false} />
+	<div class=" self-center text-sm">
+		{typeof content === 'string' ? localizeErrorContent(content) : JSON.stringify(content)}
 	</div>
 </div>

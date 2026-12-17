@@ -8,29 +8,23 @@ const DELIMITER_LIST = [
 	{ left: '\\begin{equation}', right: '\\end{equation}', display: true }
 ];
 
-// Defines characters that are allowed to immediately precede or follow a math delimiter.
-const ALLOWED_SURROUNDING_CHARS =
-	'\\s。，、､;；„“‘’“”（）「」『』［］《》【】‹›«»…⋯‐‑–—:：？！～⇒?!-\\/:-@\\[-`{-~\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}';
-// Modified to fit more formats in different languages. Originally: '\\s?。，、；!-\\/:-@\\[-`{-~\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}';
-
-// Pre-compile the surrounding character regex once at module load time.
-// This regex uses Unicode property escapes (\p{Script=Han}, etc.) which are
-// extremely expensive to compile - doing so on every call caused ~87% of
-// markdown rendering time to be spent in KaTeX regex compilation.
-const ALLOWED_SURROUNDING_CHARS_REGEX = new RegExp(`[${ALLOWED_SURROUNDING_CHARS}]`, 'u');
+// const DELIMITER_LIST = [
+//     { left: '$$', right: '$$', display: false },
+//     { left: '$', right: '$', display: false },
+// ];
 
 // const inlineRule = /^(\${1,2})(?!\$)((?:\\.|[^\\\n])*?(?:\\.|[^\\\n\$]))\1(?=[\s?!\.,:？！。，：]|$)/;
 // const blockRule = /^(\${1,2})\n((?:\\[^]|[^\\])+?)\n\1(?:\n|$)/;
 
-const inlinePatterns = [];
-const blockPatterns = [];
+const inlinePatterns: any[] = [];
+const blockPatterns: any[] = [];
 
-function escapeRegex(string) {
+function escapeRegex(string: any) {
 	return string.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
 }
 
-function generateRegexRules(delimiters) {
-	delimiters.forEach((delimiter) => {
+function generateRegexRules(delimiters: any) {
+	delimiters.forEach((delimiter: any) => {
 		const { left, right, display } = delimiter;
 		// Ensure regex-safe delimiters
 		const escapedLeft = escapeRegex(left);
@@ -48,61 +42,15 @@ function generateRegexRules(delimiters) {
 
 	// Math formulas can end in special characters
 	const inlineRule = new RegExp(
-		`^(${inlinePatterns.join('|')})(?=[${ALLOWED_SURROUNDING_CHARS}]|$)`,
+		`^(${inlinePatterns.join('|')})(?=[\\s?。，!-\/:-@[-\`{-~]|$)`,
 		'u'
 	);
-	const blockRule = new RegExp(
-		`^(${blockPatterns.join('|')})(?=[${ALLOWED_SURROUNDING_CHARS}]|$)`,
-		'u'
-	);
+	const blockRule = new RegExp(`^(${blockPatterns.join('|')})(?=[\\s?。，!-\/:-@[-\`{-~]|$)`, 'u');
 
 	return { inlineRule, blockRule };
 }
 
 const { inlineRule, blockRule } = generateRegexRules(DELIMITER_LIST);
-
-const isAllowedTrailing = (src: string, i: number): boolean =>
-	i >= src.length || ALLOWED_SURROUNDING_CHARS_REGEX.test(src.charAt(i));
-
-const isBlockBoundary = (src: string, i: number): boolean =>
-	/^(?:[ \t]*\r?\n|$)/.test(src.slice(i));
-
-const findClosingDelimiter = (src: string, i: number): number => {
-	const len = src.length - 1;
-	while (i < len) {
-		if (src[i] === '\\') {
-			i += 2;
-		} else if (src[i] === '$' && src[i + 1] === '$') {
-			return i;
-		} else {
-			i++;
-		}
-	}
-	return -1;
-};
-
-export const tokenizeDisplayMath = (
-	src: string,
-	type: 'inlineKatex' | 'blockKatex',
-	requireBlockBoundary = false
-) => {
-	if (!src.startsWith('$$')) return;
-
-	const endIndex = findClosingDelimiter(src, 2);
-	if (endIndex === -1) return;
-
-	const raw = src.slice(0, endIndex + 2);
-	const text = raw.slice(2, -2);
-	const afterClose = endIndex + 2;
-
-	const validators: Array<() => boolean> = [
-		() => text.trim().length > 0,
-		() => isAllowedTrailing(src, afterClose),
-		() => !requireBlockBoundary || isBlockBoundary(src, afterClose)
-	];
-
-	return validators.every((v) => v()) ? { type, raw, text, displayMode: true } : undefined;
-};
 
 export default function (options = {}) {
 	return {
@@ -110,47 +58,51 @@ export default function (options = {}) {
 	};
 }
 
-function katexStart(src, displayMode: boolean) {
-	for (let i = 0; i < src.length; i++) {
-		const ch = src.charCodeAt(i);
+function katexStart(src: any, displayMode: boolean) {
+	const ruleReg = displayMode ? blockRule : inlineRule;
 
-		if (ch === 36 /* $ */) {
-			// Display mode requires $$, skip single $ for display
-			if (displayMode && src.charAt(i + 1) !== '$') {
+	let indexSrc = src;
+
+	while (indexSrc) {
+		let index = -1;
+		let startIndex = -1;
+		let startDelimiter = '';
+		let endDelimiter = '';
+		for (const delimiter of DELIMITER_LIST) {
+			if (delimiter.display !== displayMode) {
 				continue;
 			}
-			if (i === 0 || ALLOWED_SURROUNDING_CHARS_REGEX.test(src.charAt(i - 1))) {
-				return i;
+
+			startIndex = indexSrc.indexOf(delimiter.left);
+			if (startIndex === -1) {
+				continue;
 			}
-		} else if (ch === 92 /* \ */) {
-			const next = src.charAt(i + 1);
-			// Only consider \ if followed by a valid math delimiter start
-			if (displayMode) {
-				// Display: \[ or \begin{equation}
-				if (next !== '[' && next !== 'b') continue;
-			} else {
-				// Inline: \( or \ce{ or \pu{
-				if (next !== '(' && next !== 'c' && next !== 'p') continue;
-			}
-			if (i === 0 || ALLOWED_SURROUNDING_CHARS_REGEX.test(src.charAt(i - 1))) {
-				return i;
+
+			index = startIndex;
+			startDelimiter = delimiter.left;
+			endDelimiter = delimiter.right;
+		}
+
+		if (index === -1) {
+			return;
+		}
+
+		// Check if the delimiter is preceded by a special character.
+		// If it does, then it's potentially a math formula.
+		const f = index === 0 || indexSrc.charAt(index - 1).match(/[\s?。，!-\/:-@[-`{-~]/);
+		if (f) {
+			const possibleKatex = indexSrc.substring(index);
+
+			if (possibleKatex.match(ruleReg)) {
+				return index;
 			}
 		}
+
+		indexSrc = indexSrc.substring(index + startDelimiter.length).replace(endDelimiter, '');
 	}
 }
 
-function katexTokenizer(src, tokens, displayMode: boolean) {
-	if (src.startsWith('$$')) {
-		const displayToken = tokenizeDisplayMath(
-			src,
-			displayMode ? 'blockKatex' : 'inlineKatex',
-			displayMode
-		);
-		if (displayToken) {
-			return displayToken;
-		}
-	}
-
+function katexTokenizer(src: any, tokens: any, displayMode: boolean) {
 	const ruleReg = displayMode ? blockRule : inlineRule;
 	const type = displayMode ? 'blockKatex' : 'inlineKatex';
 
@@ -159,8 +111,8 @@ function katexTokenizer(src, tokens, displayMode: boolean) {
 	if (match) {
 		const text = match
 			.slice(2)
-			.filter((item) => item)
-			.find((item) => item.trim());
+			.filter((item: any) => item)
+			.find((item: any) => item.trim());
 
 		return {
 			type,
@@ -171,34 +123,28 @@ function katexTokenizer(src, tokens, displayMode: boolean) {
 	}
 }
 
-function inlineKatex(options) {
+function inlineKatex(options: any) {
 	return {
 		name: 'inlineKatex',
 		level: 'inline',
-		start(src) {
+		start(src: any) {
 			return katexStart(src, false);
 		},
-		tokenizer(src, tokens) {
+		tokenizer(src: any, tokens: any) {
 			return katexTokenizer(src, tokens, false);
-		},
-		renderer(token) {
-			return `${token?.text ?? ''}`;
 		}
 	};
 }
 
-function blockKatex(options) {
+function blockKatex(options: any) {
 	return {
 		name: 'blockKatex',
 		level: 'block',
-		start(src) {
+		start(src: any) {
 			return katexStart(src, true);
 		},
-		tokenizer(src, tokens) {
+		tokenizer(src: any, tokens: any) {
 			return katexTokenizer(src, tokens, true);
-		},
-		renderer(token) {
-			return `${token?.text ?? ''}`;
 		}
 	};
 }

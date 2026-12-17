@@ -1,101 +1,14 @@
 ARG NODE_VERSION
 ARG PYTHON_VERSION
 ARG UV_VERSION
-ARG RUST_VERSION
-
 ARG BUILD_HASH=dev-build
 ARG BUILD_CHANNEL=main
-
-
 ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 ARG AUXILIARY_EMBEDDING_MODEL=TaylorAI/bge-micro-v2
 
 # ------------------------------------------------------------------
-# WebAssembly encryption builder
-# ------------------------------------------------------------------
-
-FROM --platform=$BUILDPLATFORM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/rust:${RUST_VERSION}-dev AS wasm-builder
-
-ARG RUST_VERSION
-
-# This intermediate build stage is not shipped as a runtime image.
-# hadolint ignore=DL3002,DL3066
-USER root
-
-WORKDIR /app
-
-# Use current packages from the configured Chainguard APK repository.
-# hadolint ignore=DL3018
-RUN apk add --no-cache rustup python3
-
-ENV RUSTUP_HOME=/opt/rustup \
-    CARGO_HOME=/opt/cargo \
-    PATH=/opt/cargo/bin:$PATH
-
-# Configure rustup-managed toolchain proxies
-RUN mkdir -p "$CARGO_HOME/bin" && \
-    ln -s "$(command -v rustup)" "$CARGO_HOME/bin/rustc" && \
-    ln -s "$(command -v rustup)" "$CARGO_HOME/bin/cargo" && \
-    ln -s "$(command -v rustup)" "$CARGO_HOME/bin/rustdoc"
-
-ENV RUSTC=/opt/cargo/bin/rustc \
-    RUSTDOC=/opt/cargo/bin/rustdoc
-
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-
-# Install centrally managed Rust toolchain and WASM target
-RUN rustup toolchain install "${RUST_VERSION}" \
-    --profile minimal \
-    --target wasm32-unknown-unknown && \
-    rustup default "${RUST_VERSION}"
-
-COPY openwebui/crypto/encryption/src/ \
-    ./openwebui/crypto/encryption/src/
-
-# Verify compiler and WASM target
-RUN rustc --version && \
-    cargo --version && \
-    rustdoc --version && \
-    rustup target list --installed && \
-    rustc_version="$(rustc --version)" && \
-    rustc_version="${rustc_version#rustc }" && \
-    test "${rustc_version%% *}" = "$RUST_VERSION" && \
-    rustdoc_version="$(rustdoc --version)" && \
-    rustdoc_version="${rustdoc_version#rustdoc }" && \
-    test "${rustdoc_version%% *}" = "$RUST_VERSION" && \
-    target_libdir="$(rustc --print target-libdir --target wasm32-unknown-unknown)" && \
-    test -d "$target_libdir"
-
-# Install matching wasm-bindgen CLI
-RUN cargo install wasm-bindgen-cli \
-    --version "$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"/\1/p' Cargo.toml)" \
-    --locked \
-    --root /usr/local
-
-# Test Rust dependencies, compile WASM, and generate browser artifacts
-RUN cargo test --locked && \
-    cargo build --locked \
-        --release \
-        --target wasm32-unknown-unknown && \
-    /usr/local/bin/wasm-bindgen \
-        --target web \
-        --out-name encryption \
-        --out-dir /app/wasm \
-        /app/target/wasm32-unknown-unknown/release/encryption.wasm
-
-# Generate WASM artifact metadata and license notices
-COPY openwebui/scripts/encryption/artifact.mjs \
-    /app/openwebui/scripts/encryption/artifact.mjs
-
-COPY monkey-patch/wasm-artifact/regenerate.py \
-    /app/regenerate.py
-
-RUN python3 /app/regenerate.py
-
-# ------------------------------------------------------------------
 # Frontend
 # ------------------------------------------------------------------
-
 FROM --platform=$BUILDPLATFORM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/node:${NODE_VERSION}-dev AS frontend
 
 ARG BUILD_HASH
@@ -124,30 +37,6 @@ RUN npm --version && npm ci
 
 COPY openwebui/ ./
 
-# Copy centrally managed Rust manifests for artifact verification
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-
-# Remove upstream precompiled encryption artifacts
-RUN rm -rf /app/src/lib/encryption/vendor
-
-# Copy our independently compiled WASM artifacts
-COPY --from=wasm-builder /app/wasm/ \
-    /app/src/lib/encryption/vendor/
-
-# Copy regenerated artifact verification script
-COPY --from=wasm-builder /app/wasm-metadata/artifact.mjs \
-    /app/scripts/encryption/artifact.mjs
-
-COPY --from=wasm-builder /app/wasm-metadata/metadata.json \
-    /tmp/wasm-metadata.json
-
-# Generate and verify artifact manifest
-RUN CRYPTO_SOURCE_REVISION="${BUILD_HASH}" \
-    node scripts/encryption/artifact.mjs \
-        --write \
-        --metadata /tmp/wasm-metadata.json && \
-    npm run crypto:verify
-
 ENV APP_BUILD_HASH=${BUILD_HASH} \
     APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 
@@ -157,13 +46,11 @@ RUN USE_SLIM=false npm run build -- --sourcemap false --minify false
 # ------------------------------------------------------------------
 # Dependency management
 # ------------------------------------------------------------------
-
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
 # ------------------------------------------------------------------
 # Python dependency builder
 # ------------------------------------------------------------------
-
 FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS python-builder
 
 # This intermediate build stage is not shipped as a runtime image.
@@ -185,12 +72,12 @@ COPY pyproject.toml uv.lock ./
 # The CPU extra selects the centrally locked PyTorch CPU wheels and full dependencies.
 RUN --mount=from=uv,source=/uv,target=/tmp/uv \
     /tmp/uv sync --project /app \
-        --locked \
-        --no-dev \
-        --no-install-project \
-        --extra cpu \
-        --python /usr/bin/python \
-        --no-cache
+    --locked \
+    --no-dev \
+    --no-install-project \
+    --extra cpu \
+    --python /usr/bin/python \
+    --no-cache
 
 RUN mkdir -p /app/backend/data \
     /app/model-cache/embedding/models \
@@ -200,7 +87,6 @@ RUN mkdir -p /app/backend/data \
 # ------------------------------------------------------------------
 # Prepare distroless runtime APKs
 # ------------------------------------------------------------------
-
 FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION} AS python-base
 
 FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS runtime-packages
@@ -217,16 +103,15 @@ COPY --from=python-base / /runtime-root
 # FFmpeg's unversioned name resolves to an available versioned package.
 # hadolint ignore=DL3018
 RUN apk add --no-cache --no-scripts --root /runtime-root \
-        ffmpeg \
-        git \
-        libstdc++ \
-        libgomp && \
+    ffmpeg \
+    git \
+    libstdc++ \
+    libgomp && \
     ldconfig -r /runtime-root
 
 # ------------------------------------------------------------------
 # Python runtime
 # ------------------------------------------------------------------
-
 FROM python-base AS runtime-base
 
 ARG BUILD_HASH
@@ -279,8 +164,11 @@ COPY --from=python-builder /opt/venv /opt/venv
 
 # Copy application
 COPY --from=frontend /app/build /app/build
+
 COPY --from=frontend /app/backend /app/backend
+
 COPY --from=frontend /app/CHANGELOG.md /app/CHANGELOG.md
+
 COPY --from=frontend /app/package.json /app/package.json
 
 # Prepare writable directories
@@ -329,7 +217,6 @@ CMD ["startup.py"]
 # ------------------------------------------------------------------
 # Development image
 # ------------------------------------------------------------------
-
 FROM artifacts-artefacts.devops.cloud-nuage.canada.ca/docker-chainguard-remote/ssc-spc.gc.ca/python:${PYTHON_VERSION}-dev AS debug
 
 ARG BUILD_HASH
@@ -357,6 +244,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 
 # Reuse the production application, dependencies and preloaded models.
 COPY --chown=nonroot:nonroot --from=runtime-base /opt/venv /opt/venv
+
 COPY --chown=nonroot:nonroot --from=runtime-base /app /app
 
 # Include dependency management files for developers
@@ -414,5 +302,4 @@ ENTRYPOINT ["/opt/venv/bin/python"]
 CMD ["startup.py"]
 
 # Standard runtime image (default target)
-
 FROM runtime-base AS runtime
