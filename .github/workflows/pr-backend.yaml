@@ -6,7 +6,6 @@ on:
     branches:
       - main
     paths:
-      - "openwebui/**"
       - "upstream.json"
       - ".nvmrc"
       - ".npmrc"
@@ -47,6 +46,73 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Read upstream configuration
+        id: upstream
+        run: |
+          REPOSITORY=$(jq -er '.repository' upstream.json)
+          BRANCH=$(jq -er '.branch' upstream.json)
+          COMMIT=$(jq -er '.commit' upstream.json)
+
+          if [[ "$REPOSITORY" != "dto-btn/canchat-v2" ]]; then
+            echo "::error::Unexpected upstream repository."
+            exit 1
+          fi
+
+          if [[ "$BRANCH" != "dev" ]]; then
+            echo "::error::Unexpected upstream branch."
+            exit 1
+          fi
+
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid upstream commit SHA."
+            exit 1
+          fi
+
+          {
+            echo "repository=$REPOSITORY"
+            echo "branch=$BRANCH"
+            echo "commit=$COMMIT"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Upstream repository: $REPOSITORY"
+          echo "Upstream branch: $BRANCH"
+          echo "Upstream commit: $COMMIT"
+
+      - name: Checkout upstream application
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.upstream.outputs.repository }}
+          ref: ${{ steps.upstream.outputs.commit }}
+          path: openwebui
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify upstream application
+        env:
+          EXPECTED_COMMIT: ${{ steps.upstream.outputs.commit }}
+        run: |
+          ACTUAL_COMMIT=$(git -C openwebui rev-parse HEAD)
+
+          if [[ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]]; then
+            echo "::error::Checked out commit does not match upstream.json."
+            exit 1
+          fi
+
+          test -f openwebui/backend/open_webui/main.py
+          test -d openwebui/backend/open_webui/test
+
+          echo "Verified upstream commit: $ACTUAL_COMMIT"
+
+          {
+            echo "## Upstream Application"
+            echo
+            echo "| Component | Value |"
+            echo "|---|---|"
+            echo "| Repository | dto-btn/canchat-v2 |"
+            echo "| Branch | dev |"
+            echo "| Commit | [$ACTUAL_COMMIT](https://github.com/dto-btn/canchat-v2/commit/$ACTUAL_COMMIT) |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
