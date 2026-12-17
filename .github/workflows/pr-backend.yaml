@@ -28,6 +28,9 @@ env:
   WEBUI_SECRET_KEY: ci-backend-test-key
   COVERAGE_FILE: ${{ github.workspace }}/backend-coverage/.coverage
 
+  # Disable telemetry during CI testing.
+  OTEL_SDK_DISABLED: "true"
+
 defaults:
   run:
     shell: bash
