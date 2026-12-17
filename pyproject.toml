@@ -41,8 +41,8 @@ dependencies = [
     "pytz==2026.6",
     "loguru==0.8.0",
     "asgiref==3.13.0",
-    "tiktoken==0.14.0",
-    "mcp==1.28.1",
+    "tiktoken==0.12.0",
+    "mcp==1.30.0",
     "openai>=2.30.0,<3",
     "langchain-core==1.8.4",
     "langchain-classic==1.1.0",
@@ -67,18 +67,18 @@ dependencies = [
     "pgvector==0.5.1",
     "boto3==1.44.13",
     "ldap3==2.9.1",
-    "opentelemetry-api==1.42.0",
-    "opentelemetry-sdk==1.42.0",
-    "opentelemetry-exporter-otlp==1.42.0",
-    "opentelemetry-instrumentation==0.63b0",
-    "opentelemetry-instrumentation-fastapi==0.63b0",
-    "opentelemetry-instrumentation-sqlalchemy==0.63b0",
-    "opentelemetry-instrumentation-redis==0.63b0",
-    "opentelemetry-instrumentation-requests==0.63b0",
-    "opentelemetry-instrumentation-logging==0.63b0",
-    "opentelemetry-instrumentation-httpx==0.63b0",
-    "opentelemetry-instrumentation-aiohttp-client==0.63b0",
-    "opentelemetry-instrumentation-system-metrics==0.63b0",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp==1.45.2",
+    "opentelemetry-instrumentation==0.66b2",
+    "opentelemetry-instrumentation-fastapi==0.66b2",
+    "opentelemetry-instrumentation-sqlalchemy==0.66b2",
+    "opentelemetry-instrumentation-redis==0.66b2",
+    "opentelemetry-instrumentation-requests==0.66b2",
+    "opentelemetry-instrumentation-logging==0.66b2",
+    "opentelemetry-instrumentation-httpx==0.66b2",
+    "opentelemetry-instrumentation-aiohttp-client==0.66b2",
+    "opentelemetry-instrumentation-system-metrics==0.66b2",
     "asyncssh==2.24.1",
     "peewee==3.17.8",
     "peewee-migrate==1.12.2",
@@ -90,17 +90,16 @@ dependencies = [
     "docling==2.142.0",
     "duckduckgo-search==7.2.1",
     "fpdf2==2.8.8",
-    "crewai[azure-ai-inference]==1.15.14",
-    "crewai-tools[mcp]>=0.76.0",
+    "crewai[azure-ai-inference]==1.15.42",
+    "crewai-tools[mcp]==1.15.42",
     "litellm==1.100.4",
 ]
 requires-python = ">=3.12,<3.13"
 
 [project.optional-dependencies]
-# Full upstream compatibility, including ChromaDB.
+# Full compatibility without ChromaDB.
 full = [
     "canchat-labs[full-no-chroma]",
-    "chromadb>=1.1.0,<1.2.dev0",
 ]
 
 # Shared by the full CPU and CUDA profiles.
@@ -136,7 +135,7 @@ full-no-chroma = [
     "google-cloud-storage==3.17.2",
     "PyMySQL==1.2.4",
     "pymilvus==3.0.3",
-    "qdrant-client==1.20.0",
+    "qdrant-client==1.14.3",
     "playwright==1.60.0", # Caution: version must match docker-compose.playwright.yaml - Update the docker-compose.yaml if necessary
     "elasticsearch==9.5.1",
     "pinecone==10.3.0",
