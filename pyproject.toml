@@ -213,6 +213,22 @@ skip-magic-trailing-comma = false
 docstring-code-format = false
 line-ending = "auto"
 
+# Legacy CanChat v2 Black/Ruff formatting differences.
+# Exclude from formatting only; retain logic validation.
+exclude = [
+    "openwebui/backend/mcp_backend/routers/crew_mcp.py",
+    "openwebui/backend/open_webui/constants.py",
+    "openwebui/backend/open_webui/custom_logging.py",
+    "openwebui/backend/open_webui/env.py",
+    "openwebui/backend/open_webui/grounding/wiki_search_utils.py",
+    "openwebui/backend/open_webui/models/chats.py",
+    "openwebui/backend/open_webui/routers/retrieval.py",
+    "openwebui/backend/open_webui/socket/main.py",
+    "openwebui/backend/open_webui/utils/images/comfyui.py",
+    "openwebui/backend/open_webui/utils/middleware.py",
+    "openwebui/backend/open_webui/utils/misc.py",
+]
+
 [tool.ruff.lint]
 select = [
     "E",    # pycodestyle errors
